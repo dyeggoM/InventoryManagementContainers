@@ -3,7 +3,6 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace IMCAPI.DB.Entities;
 
-/// <summary>Immutable item snapshot and deletion/restoration ledger; deliberately has no relations.</summary>
 public sealed class ItemArchive
 {
     [Key]

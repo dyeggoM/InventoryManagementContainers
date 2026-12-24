@@ -5,9 +5,6 @@
     transition-show="fade"
     transition-hide="fade"
   >
-    <!-- The card is what the dialog shows, and it is the element that reaches the DOM inside the
-         portal. Every string in it is Spanish («Descargar», «Cerrar», «Cargando el archivo…»), the
-         title excepted, which is a file name; the document's own language covers it. -->
     <q-card class="preview-card column no-wrap">
       <q-toolbar class="preview-header q-px-md">
         <q-toolbar-title class="column">
@@ -29,10 +26,6 @@
 
       <q-separator />
 
-      <!-- Nothing inside is focusable — an image is not — so the box takes the focus itself: a
-           viewer that cannot be reached with the keyboard is a dead end, and a zoomed view will
-           need the arrow keys. Measured with the fitted image: scrollHeight == clientHeight, so
-           today this is a reachable box, not yet a scroll. -->
       <q-card-section
         class="col column no-wrap preview-body"
         tabindex="0"
@@ -61,7 +54,6 @@
           :title="title"
         />
 
-        <!-- A format the browser cannot render is downloaded instead of pretending otherwise. -->
         <div v-else-if="blob" class="preview-state column flex-center text-center">
           <q-icon name="description" size="40px" color="grey-6" />
           <div class="text-body2 q-mt-sm">Este archivo no se puede mostrar aquí.</div>
@@ -86,15 +78,11 @@ import { attachmentsService } from '../services/attachment';
 import { getErrorMessage } from '../services/api';
 
 const props = defineProps<{
-  /** The attachment whose original is shown. Only read when the dialog opens. */
   attachmentId: number;
-  /** The name the API stored, used as the title and as the download file name. */
   fileName?: string | null;
-  /** The attachment type from the `AttachmentType` constant; only a hint for the renderer. */
   type?: string | null;
 }>();
 
-/** `v-model`: the dialog asks to be closed, it does not decide it for the page. */
 const visible = defineModel<boolean>({ default: false });
 
 const IMAGE_EXTENSIONS = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'heic', 'heif', 'avif'];
@@ -104,21 +92,15 @@ const objectUrl = ref<string | null>(null);
 const loading = ref(false);
 const errorMessage = ref<string | null>(null);
 
-/** Bumped on every load and on close, so a slow answer cannot paint the file after the fact. */
 let loadToken = 0;
 
 const title = computed(() => props.fileName?.trim() || `Adjunto #${props.attachmentId}`);
 
-/** The text after the last dot, or nothing: a name without an extension says nothing about bytes. */
 function extensionOf(name: string): string {
   const dot = name.lastIndexOf('.');
   return dot >= 0 ? name.slice(dot + 1) : '';
 }
 
-/**
- * What the browser can actually render. The server labels the bytes from the stored extension and
- * answers `application/octet-stream` when it cannot tell, so the name is the fallback.
- */
 const kind = computed<'image' | 'pdf' | 'other'>(() => {
   const mime = (blob.value?.type ?? '').toLowerCase();
   if (mime.startsWith('image/')) return 'image';
@@ -140,7 +122,6 @@ watch(visible, (isOpen) => {
   dropHistoryEntry();
 });
 
-// The same dialog instance can be reused for another row: a new id while open reloads it.
 watch(
   () => props.attachmentId,
   () => {
@@ -154,12 +135,10 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (typeof window !== 'undefined') window.removeEventListener('popstate', onPopState);
-  // Back navigation is left alone here: an unmount is usually the page change that caused it.
   loadToken += 1;
   releaseObjectUrl();
 });
 
-/** Nothing is downloaded until the dialog is opened. */
 async function load() {
   releaseObjectUrl();
   blob.value = null;
@@ -176,7 +155,6 @@ async function load() {
     const data = await attachmentsService.fetchFile(props.attachmentId);
     if (token !== loadToken) return;
     blob.value = data;
-    // One object URL for both the preview and the download: revoked when the dialog closes.
     objectUrl.value = URL.createObjectURL(data);
   } catch (error) {
     if (token !== loadToken) return;
@@ -198,7 +176,6 @@ function close() {
   visible.value = false;
 }
 
-/** Saves the bytes that are already in memory, under the name the API kept. */
 function download() {
   const url = objectUrl.value;
   if (!url) return;
@@ -220,11 +197,6 @@ function releaseObjectUrl() {
 
 let pushedHistoryEntry = false;
 
-/**
- * The phone's back gesture must close the dialog, not leave the page behind it. One history entry
- * marks "a dialog is open"; the gesture consumes it and the dialog closes without touching history
- * again, while the close button unwinds the same entry.
- */
 function pushHistoryEntry() {
   if (typeof window === 'undefined' || pushedHistoryEntry) return;
   const current: unknown = window.history.state;
@@ -236,7 +208,6 @@ function pushHistoryEntry() {
     window.history.pushState(state, '');
     pushedHistoryEntry = true;
   } catch {
-    // A refused pushState only costs the back gesture, not the preview.
     pushedHistoryEntry = false;
   }
 }
@@ -247,13 +218,12 @@ function dropHistoryEntry() {
   try {
     window.history.back();
   } catch {
-    // jsdom refuses to navigate; the dialog is closed either way.
+    return;
   }
 }
 
 function onPopState() {
   if (!visible.value) return;
-  // The gesture already consumed our entry: close the dialog and do not go back a second time.
   pushedHistoryEntry = false;
   visible.value = false;
 }

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { attributeRows, attributesJson, blankRows, readAttributeMap } from './attributes';
 
-/** The codes Configuration defines, in its order. The labels are not in this file on purpose. */
 const catalogue = ['Brand', 'Type', 'Notes'];
 
 describe('the attributes round trip', () => {
@@ -16,7 +15,6 @@ describe('the attributes round trip', () => {
       { code: 'Type', value: 'Part' },
       { code: 'Notes', value: '' },
     ]);
-    // The design in one assertion: reading and writing the form does not touch the stored keys.
     expect(attributesJson(rows)).toBe(stored);
   });
 
@@ -36,7 +34,6 @@ describe('the attributes round trip', () => {
       { code: '', value: 'a row with no name yet' },
     ];
 
-    // An incomplete row is not written: the key is the identity and an empty one identifies nothing.
     expect(attributesJson(rows)).toBe('{"Brand":"Bosch","Type":"Part"}');
   });
 

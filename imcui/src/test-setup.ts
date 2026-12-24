@@ -1,9 +1,3 @@
-/**
- * Node 26 ships a `localStorage` global that only works when the process is started with
- * `--localstorage-file`, and it shadows the one jsdom would provide — so any module touching it
- * (the auth store restores the session from it) throws before a test runs. Give the app a plain
- * in-memory store instead.
- */
 class MemoryStorage implements Storage {
   private readonly data = new Map<string, string>();
 
@@ -38,11 +32,6 @@ Object.defineProperty(globalThis, 'localStorage', {
   writable: true,
 });
 
-/**
- * jsdom ships no `matchMedia`, and Quasar's Dark plugin asks for it as soon as the mode is `auto` —
- * which is the app's default. Answer "light" so `auto` resolves the same way on every run instead
- * of depending on the machine the suite happens to run on.
- */
 if (typeof window.matchMedia !== 'function') {
   const lightPreference = {
     matches: false,

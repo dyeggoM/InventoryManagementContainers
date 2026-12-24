@@ -10,14 +10,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Testing;
 
-/// <summary>
-/// What the host refuses to start with, and where the pipeline puts its guards.
-///
-/// The refactor moved all of this into `IMCAPI/Startup/` and the suite could not tell whether the
-/// order or the refusals survived: a startup check that is silently dropped still passes every
-/// request test. These tests run the real host with a real environment name and assert the boot
-/// fails, or that the guard answers before the endpoint does.
-/// </summary>
 [NonParallelizable]
 [TestFixture]
 public sealed class StartupInvariantsTests
@@ -25,13 +17,9 @@ public sealed class StartupInvariantsTests
     private const string DevelopmentKey = "dev-lan-signing-key-at-least-32-bytes-long";
     private const string TestKey = "test-signing-key-with-at-least-32-bytes-123456";
 
-    /// <summary>A host in an explicit environment, with the settings a test needs to override.</summary>
     private static WebApplicationFactory<IMCAPI.Program> Host(string environment,
         Dictionary<string, string?> settings)
     {
-        // Its own database and media root: ApiFactory writes those two settings as process-wide
-        // environment variables, so a host that did not pin them would migrate whichever file another
-        // fixture happened to leave behind ("table AspNetRoles already exists").
         var root = Path.Combine(Path.GetTempPath(), "imc-startup-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
 
@@ -51,7 +39,6 @@ public sealed class StartupInvariantsTests
 
     private static string Boot(WebApplicationFactory<IMCAPI.Program> factory)
     {
-        // CreateClient is what builds the host, so a refusal surfaces here.
         var exception = Assert.Throws<InvalidOperationException>(() => factory.CreateClient(),
             "the host must refuse to start");
         Assert.That(exception, Is.Not.Null);
@@ -93,7 +80,6 @@ public sealed class StartupInvariantsTests
     [Test]
     public async Task InDevelopment_TheSamePiecesAreAccepted()
     {
-        // The control for the three refusals: the same host, in Development, starts and serves.
         using var factory = Host("Development", new() { ["CORS:AllowedCors"] = "", ["Auth:Enforce"] = "false" });
         using var client = factory.CreateClient();
 
@@ -103,7 +89,6 @@ public sealed class StartupInvariantsTests
             "the probe endpoint is anonymous, and the dev box is allowed to run with those settings");
     }
 
-    /// <summary>The bootstrap account this factory seeded, signed in on a client of its own.</summary>
     private static async Task SignIn(HttpClient client)
     {
         var login = await client.PostAsJsonAsync("/api/auth/login",
@@ -116,9 +101,6 @@ public sealed class StartupInvariantsTests
     [Test]
     public async Task TheLoginWindowAnswersBeforeAuthenticationDoes()
     {
-        // Rate limiting is registered before authentication, so a caller that has no credentials is
-        // throttled too. If the order were reversed, an anonymous flood would reach the identity
-        // stack and the limiter would only see authenticated traffic.
         using var factory = new ApiFactory(authPermitLimit: 3);
         using var client = factory.CreateClient();
 
@@ -138,8 +120,6 @@ public sealed class StartupInvariantsTests
     [Test]
     public async Task TheProbeEndpointAnswersWithoutACredential()
     {
-        // BaseController.TestEndpoint is [AllowAnonymous] and inherited by every controller, so it is
-        // reachable in production: a test that pins it is the difference between "we know" and "we hope".
         using var factory = new ApiFactory();
         using var client = factory.CreateClient();
 
@@ -158,8 +138,6 @@ public sealed class StartupInvariantsTests
     [Test]
     public async Task TwoFactoriesDoNotShareTheirDatabase_AndNeitherWritesToTheProcess()
     {
-        // The factory used to hand its own connection string to the whole process, so a second host
-        // inherited the first one's database — "table AspNetRoles already exists" was the symptom.
         using var first = new ApiFactory();
         using var second = new ApiFactory();
 
@@ -196,8 +174,6 @@ public sealed class StartupInvariantsTests
     [Test]
     public async Task TheServiceLifetimesAreTheOnesTheApiDependsOn()
     {
-        // The startup refactor moved every registration; a lifetime that silently changed would only
-        // show up as a concurrency bug under load.
         using var factory = new ApiFactory();
         using var scope = factory.Services.CreateScope();
         var provider = scope.ServiceProvider;

@@ -116,9 +116,6 @@ public sealed class UserController : ControllerBase
             var result = await _users.AddToRolesAsync(user, added);
             if (!result.Succeeded) return BadRequest(new { errors = result.Errors.Select(item => item.Description) });
         }
-        // A role change has to reach the sessions that are already open, or a demotion only takes
-        // effect once the holder happens to re-login. Rotating the stamp is what the token pipeline
-        // compares, so the token minted with the old roles answers 401 from here on.
         var stamp = await _users.UpdateSecurityStampAsync(user);
         if (!stamp.Succeeded) return BadRequest(new { errors = stamp.Errors.Select(item => item.Description) });
         await _audit.WriteAsync(AuditActions.RoleChange, "IdentityUser", id,
@@ -174,8 +171,6 @@ public sealed class UserController : ControllerBase
         if (callerRole is null || callerRole == "lector") return Forbid();
         var hierarchy = new[] { "superadmin", "admin", "operador", "lector" };
         if (Array.IndexOf(hierarchy, role) <= Array.IndexOf(hierarchy, callerRole)) return BadRequest(new { error = "Target role must be below caller role." });
-        // The borrow is recorded before the token exists, so the token can name it and the server can
-        // refuse it the moment it is ended. Seven minutes, the same life the token has.
         var startsAt = DateTime.UtcNow;
         var session = new ImpersonationSession
         {
@@ -250,8 +245,6 @@ public sealed class UserController : ControllerBase
         const string symbols = "!@#$%&*?";
         const string all = upper + lower + digits + symbols;
         var characters = new char[24];
-        // One character from every class first: Identity rejects a password that misses one, and a
-        // purely random draw over the whole alphabet misses a symbol roughly one run in eight.
         characters[0] = Pick(upper);
         characters[1] = Pick(lower);
         characters[2] = Pick(digits);

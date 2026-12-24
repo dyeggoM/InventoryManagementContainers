@@ -44,7 +44,6 @@ describe('audit CSV', () => {
     const row = csv.split('\r\n')[1] ?? '';
 
     expect(csv.split('\r\n')).toHaveLength(2);
-    // A comma or a quote must not shift a column.
     expect(row).toContain('"say ""hi"""');
     expect(row.split('","')).toHaveLength(8);
   });
@@ -53,7 +52,6 @@ describe('audit CSV', () => {
     const csv = auditToCsv([entry]);
     const row = csv.split('\r\n')[1] ?? '';
 
-    // before is JSON containing a comma: it must stay inside one quoted cell.
     expect(row).toContain('""Old, name""');
     expect(row.split('","')).toHaveLength(8);
   });

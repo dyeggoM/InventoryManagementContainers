@@ -10,7 +10,6 @@ function jsonResponse(body: unknown, status = 200): Response {
   } as unknown as Response;
 }
 
-/** Records what the transport actually sends: the payload is the contract under test here. */
 type Call = { url: string; init: RequestInit | undefined };
 
 function stubApi(body: unknown, status = 200): Call[] {
@@ -54,7 +53,6 @@ describe('users service', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]?.url).toContain('/users');
     expect(calls[0]?.url).not.toContain('/password');
-    // No `password` key at all: an empty string would be a password the API must accept.
     expect(bodyOf(calls[0]!)).toEqual({ email: 'nuevo@imc.test', roles: ['lector'] });
     expect(created.email).toBe('nuevo@imc.test');
     expect(created.initialPassword).toBe('Temp-Pass-9!');
@@ -84,7 +82,6 @@ describe('users service', () => {
       password: 'Elegida-A-1!',
       roles: ['operador'],
     });
-    // The API answers null when it did not generate anything: nothing to hand over.
     expect(created.initialPassword).toBeNull();
   });
 

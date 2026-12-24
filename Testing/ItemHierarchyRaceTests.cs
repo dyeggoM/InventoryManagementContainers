@@ -126,8 +126,6 @@ public sealed class ItemHierarchyRaceTests : ApiTestBase
     [Test]
     public void KnownHierarchyRoutesDeclareTheirLockBoundary()
     {
-        // Explicit contract until the separate architecture round supplies one enforced write gate.
-        // Every route that reads the hierarchy before writing it is on this list, without exceptions.
         var guarded = new[] { "Post", "Put", "MoveChildren", "DetachChild", "Delete", "Activate" };
         var deferred = Array.Empty<string>();
         var sourceRoot = Factory.Services.GetRequiredService<IWebHostEnvironment>().ContentRootPath;
@@ -139,18 +137,12 @@ public sealed class ItemHierarchyRaceTests : ApiTestBase
         foreach (var name in guarded.Concat(deferred))
             Assert.That(routes, Does.Contain(name), $"the hierarchy route {name} disappeared from the inventory");
         Assert.That(deferred, Is.Empty, "no hierarchy route is left outside the write lock");
-        // Source assertions deliberately fail if a protected handler drops its pre-read wrapper.
         foreach (var name in guarded)
             Assert.That(Regex.IsMatch(source,
                 $@"public (?:override )?(?:async )?Task<IActionResult> {name}\([^)]*\)[\s\S]{{0,450}}?WithHierarchyWriteLock\("),
                 Is.True, $"{name} must acquire the lock before reading the hierarchy");
     }
 
-    /// <summary>
-    /// The contention the old `PRAGMA busy_timeout = 500` claimed to bound. An external process holds
-    /// `BEGIN IMMEDIATE` for two seconds: both routes have to wait and answer, not turn someone else's
-    /// writer lock into a 500 after thirty seconds.
-    /// </summary>
     [Test]
     public async Task AnExternalWriterHoldingTheLockDoesNotTurnDetachOrActivateIntoAServerError()
     {
@@ -194,10 +186,6 @@ public sealed class ItemHierarchyRaceTests : ApiTestBase
         });
     }
 
-    /// <summary>
-    /// The budget regression: a writer holding the lock for 10 s — twice the old 6.7 s budget, which
-    /// used to answer 500 — is waited out and answered 2xx. The 20 s budget exists for exactly this.
-    /// </summary>
     [Test]
     public async Task AnExternalWriterHoldingTheLockForTenSecondsIsWaitedOutNotRefused()
     {
@@ -241,10 +229,6 @@ public sealed class ItemHierarchyRaceTests : ApiTestBase
         });
     }
 
-    /// <summary>
-    /// Past the budget the failure is honest: a real error status, no half-written state, and no
-    /// hang — the request gives up while the external writer still holds the lock.
-    /// </summary>
     [Test]
     public async Task AnExternalWriterHoldingTheLockForFortySecondsFailsHonestlyWithoutAPartialWrite()
     {
@@ -260,8 +244,6 @@ public sealed class ItemHierarchyRaceTests : ApiTestBase
         }
 
         var started = System.Diagnostics.Stopwatch.StartNew();
-        // 35 s is under the holder's 40 s: if the request needed the holder to release, this fails
-        // with a timeout — which is exactly the hang this test exists to rule out.
         var detach = await Client.DeleteAsync($"/api/item/{parent}/children/{child}").WaitAsync(TimeSpan.FromSeconds(35));
         started.Stop();
         var detachBody = await detach.Content.ReadAsStringAsync();
@@ -281,10 +263,6 @@ public sealed class ItemHierarchyRaceTests : ApiTestBase
         });
     }
 
-    /// <summary>
-    /// The normal case stays normal: 30 concurrent single-child moves contend on the write lock, and
-    /// every one is served inside the budget — no 500, and no new artificial wait on top of the lock.
-    /// </summary>
     [Test]
     public async Task ThirtyConcurrentMovesAllSucceedWithoutAServerError()
     {

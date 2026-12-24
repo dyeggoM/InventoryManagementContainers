@@ -10,12 +10,6 @@ using SkiaSharp;
 
 namespace Testing;
 
-/// <summary>
-/// Deleting a record used to unlink its files, so restoring the record from the archive handed it
-/// back with its attachments silently gone. These tests pin the new contract: a delete moves the
-/// files to a trash that mirrors the live tree, a restore is the same move in reverse and recreates
-/// the rows, and only a purge of the archive row destroys anything.
-/// </summary>
 [NonParallelizable]
 [TestFixture]
 public sealed class AttachmentTrashTests : ApiTestBase
@@ -72,7 +66,6 @@ public sealed class AttachmentTrashTests : ApiTestBase
         Assert.That(File.Exists(Live(archivedPath)), Is.True, "the file is back where the ledger says it was");
         Assert.That(File.Exists(Trashed(archivedPath)), Is.False, "and no longer sits in the trash");
 
-        // The tree is what the UI draws the count from.
         var list = await Client.GetFromJsonAsync<JsonElement>("/api/item", Json);
         var node = list.GetProperty("tree").EnumerateArray().Single(item => item.GetProperty("id").GetInt32() == itemId);
         Assert.That(node.GetProperty("attachmentCount").GetInt32(), Is.EqualTo(1));
@@ -101,7 +94,6 @@ public sealed class AttachmentTrashTests : ApiTestBase
         Assert.That((await Client.DeleteAsync($"/api/item/{itemId}")).StatusCode, Is.EqualTo(HttpStatusCode.NoContent));
         Assert.That(File.Exists(Trashed(filePath)), Is.True);
 
-        // Age the row past the retention window: the API only archives by deleting a live record.
         using (var scope = PersonaScope())
         {
             var context = scope.ServiceProvider.GetRequiredService<ApplicationContext>();
@@ -151,25 +143,16 @@ public sealed class AttachmentTrashTests : ApiTestBase
             "a row naming a file nobody could bring back is not restored");
     }
 
-    /// <summary>
-    /// A path read back from the database is client output until proven otherwise, and every trash
-    /// operation resolves it under the media root: `..`, a rooted path and a symlink pointing out of
-    /// the tree are refused instead of moving or deleting something else on the disk.
-    /// </summary>
     [Test]
     public void TrashOperations_RefuseAPathThatEscapesTheMediaRoot()
     {
         var storage = Factory.Services.GetRequiredService<IMCAPI.Services.AttachmentStorage>();
         var mediaRoot = Factory.MediaRoot;
         var media = Path.Combine(mediaRoot, "media");
-        // The victim sits exactly where `../loot` from the media root points, so this test fails if
-        // the guard lets the move through — not merely because the path looked odd.
         var outside = Path.Combine(Path.GetDirectoryName(mediaRoot)!, "loot");
         var link = Path.Combine(media, "items", "link");
         Directory.CreateDirectory(Path.Combine(media, "items"));
 
-        // The symlink is attempted before anything is written: a platform that refuses it skips the
-        // test with a clean temporary tree instead of leaving `loot/keep-me.png` behind.
         try
         {
             Directory.CreateSymbolicLink(link, outside);
@@ -186,7 +169,6 @@ public sealed class AttachmentTrashTests : ApiTestBase
         var escaped = new[] { "../loot/keep-me.png", victim, Path.Combine("media", "items", "link", "keep-me.png") };
         storage.MoveToTrash(escaped);
         storage.DeleteFromTrash(escaped);
-        // The delete endpoint's hard delete obeys the same rule.
         storage.Delete(Path.Combine("..", "loot", "keep-me.png"));
         storage.Delete(victim);
 
@@ -217,11 +199,9 @@ public sealed class AttachmentTrashTests : ApiTestBase
         return await response.Content.ReadFromJsonAsync<JsonElement>(Json);
     }
 
-    /// <summary>Where a stored relative path lives: <c>media/items/7/a.png</c> under the media root.</summary>
     private string Live(string relativePath) =>
         Path.Combine(Factory.MediaRoot, relativePath.Replace('/', Path.DirectorySeparatorChar));
 
-    /// <summary>The mirrored trash location: <c>media/items/7/a.png</c> is <c>media/trash/items/7/a.png</c>.</summary>
     private string Trashed(string relativePath)
     {
         var normalized = relativePath.Replace('\\', '/');

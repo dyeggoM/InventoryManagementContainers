@@ -16,10 +16,6 @@ public static class AuthorizationSetup
         });
     }
 
-    /// <summary>
-    /// The same reading of <c>Auth:Enforce</c> the policies use, for the boot-time warning the host
-    /// logs after it is built.
-    /// </summary>
     internal static bool IsEnforced(IConfiguration configuration) =>
         !bool.TryParse(configuration["Auth:Enforce"], out var configuredEnforce) || configuredEnforce;
 

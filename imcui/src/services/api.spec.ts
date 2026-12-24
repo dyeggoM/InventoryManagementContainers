@@ -38,9 +38,6 @@ describe('api transport', () => {
   });
 
   it('sends the session cookie on every call, so /api/auth routes can prove who is calling', async () => {
-    // stop-impersonation hands the actor's own token back only when the actor's refresh cookie
-    // travels with the borrowed bearer: the cookie is the proof, and a client that omits it gets a
-    // 403 and no ImpersonateEnd row.
     const requests: RequestInit[] = [];
     vi.stubGlobal(
       'fetch',
@@ -104,7 +101,6 @@ describe('api transport', () => {
     await expect(api.post('/auth/login', { email: 'a', password: 'b' })).rejects.toBeInstanceOf(
       ApiError,
     );
-    // One call: the credential is wrong, the session is not expired.
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });

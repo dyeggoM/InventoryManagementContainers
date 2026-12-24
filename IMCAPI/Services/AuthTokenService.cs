@@ -45,8 +45,6 @@ public sealed class AuthTokenService
             new(ClaimTypes.NameIdentifier, user.Id),
             new(ClaimTypes.Name, user.UserName ?? user.Email ?? user.Id),
             new(JwtRegisteredClaimNames.Email, user.Email ?? ""),
-            // The stamp is the server's lever over a live session: rotating it (a password reset) has
-            // to invalidate the tokens already handed out, or a reset would only stop the next login.
             new("sstamp", user.SecurityStamp ?? ""),
             new("org", organizationId.ToString(System.Globalization.CultureInfo.InvariantCulture)),
         };
@@ -56,8 +54,6 @@ public sealed class AuthTokenService
             claims.Add(new Claim("act_email", actor.Email ?? ""));
             claims.Add(new Claim("impersonated_role", targetRole!));
             claims.Add(new Claim("scope", "read"));
-            // The borrow is a row the server can see: this claim is what lets a request be refused the
-            // moment the actor ends it, instead of waiting for the seven minutes to run out.
             if (!string.IsNullOrWhiteSpace(impersonationSessionId))
                 claims.Add(new Claim("imp_sid", impersonationSessionId));
         }

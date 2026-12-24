@@ -2,13 +2,11 @@
   <q-page class="imc-page">
     <q-linear-progress v-if="loading" indeterminate color="primary" />
 
-    <!-- Signed in as a role that may not write, or impersonating somebody: say so on both layouts. -->
     <q-banner v-if="readonly" dense class="bg-orange-1 text-orange-10">
       <template v-slot:avatar><q-icon name="visibility" /></template>
       Solo lectura: tu rol no permite crear, editar ni borrar.
     </q-banner>
 
-    <!-- Desktop: tree on the left, form on the right. -->
     <q-splitter v-if="$q.screen.gt.sm" v-model="splitter">
       <template v-slot:before>
         <div ref="treePane" class="q-pa-md tree-pane imc-pane" :style="paneStyle">
@@ -178,7 +176,6 @@
       </template>
     </q-splitter>
 
-    <!-- Phones: the list is the page, the form opens as a full-height sheet. -->
     <div v-else class="q-pa-md tree-pane">
       <div v-if="tree.length > 0" class="q-mb-md">
         <q-input
@@ -263,7 +260,6 @@
 
       <q-page-sticky v-if="!readonly" position="bottom-right" :offset="[16, 16]">
         <div class="column items-end q-gutter-sm">
-          <!-- The second create action, compact: a phone's width is the list's, not the buttons'. -->
           <q-btn
             v-if="secondaryActionLabel"
             round
@@ -369,46 +365,21 @@ import { countMatches, filterTree, shortValue } from '../services/search';
 
 const feedback = useFeedback();
 
-/**
- * The master-detail shell shared by the inventory and the configuration pages: a tree on the left,
- * a form per node on the right, the same form in a full-height sheet on phones. Only the fields
- * inside the form belong to the page (the default slot).
- */
 const props = withDefaults(
   defineProps<{
     tree: TreeEntry[];
     panels: TreeEntry[];
-    /** Id of the node currently in the form; drives the sheet title and the delete affordance. */
     entryId: number;
     treeVersion: number;
     loading: boolean;
     saving: boolean;
     emptyMessage: string;
     entityLabel?: string;
-    /** The record's own name, shown as the panel title when there is one. */
     entryLabel?: string;
-    /** The open form has edits that are not saved yet. */
     dirty?: boolean;
-    /**
-     * The session may not write (the lector role, or a superadmin impersonating somebody): every
-     * create, duplicate, delete and save affordance is hidden, and the pages disable their fields.
-     */
     readonly?: boolean;
-    /**
-     * A second create action beside the first, for a record the page can create in one step: the
-     * inventory opens "Nuevo conjunto" here, because a set is created with its Type attribute
-     * already set. Left empty (the configuration page), only the one create button exists.
-     */
     secondaryActionLabel?: string;
-    /**
-     * Turns an attribute code into the text the list shows under a matched row («Brand» → «Marca»).
-     * The page with a catalogue passes its own; without one the code is read as words.
-     */
     attributeLabel?: ((code: string) => string) | undefined;
-    /**
-     * The primary create action's text. The page words it because the noun carries its own gender
-     * ("Nuevo ítem" / "Nueva constante") and a component cannot guess it from the label.
-     */
     createLabel?: string;
   }>(),
   {
@@ -430,18 +401,11 @@ const emit = defineEmits<{
   delete: [];
   duplicate: [];
   close: [];
-  /** The second create action was pressed; see `secondaryActionLabel`. */
   'secondary-action': [];
 }>();
 
 const selected = defineModel<number>('selected', { required: true });
 
-/**
- * Each pane keeps its own scrollbar. Without this the page is the scrollbar, the tree grows past the
- * fold and the form stays at the top of the document: picking a record at row 200 leaves you looking
- * at nothing. The height is measured because the header (and the impersonation banner) move the top
- * of the pane, and a hardcoded one would be wrong on one of the two.
- */
 const q = useQuasar();
 const treePane = ref<HTMLElement | null>(null);
 const detailPane = ref<HTMLElement | null>(null);
@@ -463,7 +427,6 @@ onMounted(async () => {
 
 onBeforeUnmount(() => window.removeEventListener('resize', measurePanes));
 
-// The panes only exist above the desktop breakpoint: measure when they appear, not before.
 watch(
   () => q.screen.gt.sm,
   (desktop) => {
@@ -471,7 +434,6 @@ watch(
   },
 );
 
-/** A new record in the form starts at the top of it, wherever the tree was scrolled to. */
 watch(
   () => props.entryId,
   () => nextTick(() => detailPane.value?.scrollTo({ top: 0 })),
@@ -483,7 +445,6 @@ const dialog = defineModel<boolean>('dialog', { default: false });
 
 const query = ref('');
 
-/** The create button's text: the page's own wording, or the noun with the only gender that fits. */
 const newLabel = computed(() => props.createLabel || `Nuevo ${props.entityLabel.toLowerCase()}`);
 
 function collectIds(nodes: TreeEntry[], acc: number[] = []): number[] {
@@ -496,10 +457,6 @@ function collectIds(nodes: TreeEntry[], acc: number[] = []): number[] {
   return acc;
 }
 
-/**
- * The label of an attribute code. The inventory passes the catalogue's, so the line under a matched
- * row reads «Marca · Bosch» and typing «marca» finds it; Configuration has no attributes to name.
- */
 function labelFor(code: string): string {
   return props.attributeLabel ? props.attributeLabel(code) : prettyLabel(code);
 }
@@ -511,28 +468,24 @@ const visibleTree = computed(() => {
 
 const matchCount = computed(() => countMatches(visibleTree.value));
 
-// Matches have to be visible to be useful, so a search expands whatever it finds.
 watch(visibleTree, (nodes) => {
   if (query.value.trim()) expanded.value = collectIds(nodes);
 });
 
-// q-tree emits null when the selection is cleared (clicking the selected node again). Turning
-// that into a null model hides every tab panel, so the last selection is kept instead.
 async function onSelect(id: number | null) {
   if (typeof id !== 'number') return;
   if (id !== props.entryId && props.dirty) {
     const discard = await feedback.confirmDiscard('Este registro tiene cambios sin guardar.');
     if (!discard) {
-      selected.value = props.entryId; // put the highlight back on the record that still holds them
+      selected.value = props.entryId;
       return;
     }
-    emit('reset'); // the page clears the fields, so the new selection cannot inherit them
+    emit('reset');
   }
   selected.value = id;
   emit('select', id);
 }
 
-/** The sheet is the only exit on a phone, so it asks before dropping edits. */
 async function requestClose() {
   if (props.dirty) {
     const discard = await feedback.confirmDiscard('Este registro tiene cambios sin guardar.');

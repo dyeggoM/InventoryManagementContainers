@@ -8,12 +8,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Testing;
 
-/// <summary>
-/// The five holes the audit found in the code/label round, each one a way a value the item
-/// validator refuses can still be written (or a conflict answered as a database error): the
-/// importer storing free brands, two simultaneous constant creates, a duplicated label, a PUT
-/// without the attribute bag, and an archive restored with attributes the catalogue does not know.
-/// </summary>
 [NonParallelizable]
 [TestFixture]
 public sealed class ConstantCatalogAuditTests : ApiTestBase
@@ -70,8 +64,6 @@ public sealed class ConstantCatalogAuditTests : ApiTestBase
     public async Task ACorrectionNamingAnUnknownBrand_IsRedAndNeverWritten()
     {
         var baseline = await Preview("import-sample.xlsx");
-        // The sample's red row ("Sin descripción") is the one a correction can repair; repairing it
-        // with a brand the catalogue does not know must not smuggle it in either.
         var red = Items(baseline).Single(item =>
             item.GetProperty("reasons").ToString().Contains("Sin descripción"));
         var corrections = JsonSerializer.Serialize(new[]
@@ -144,7 +136,6 @@ public sealed class ConstantCatalogAuditTests : ApiTestBase
         using var scope = PersonaScope();
         var context = scope.ServiceProvider.GetRequiredService<ApplicationContext>();
         var item = await context.Items.IgnoreQueryFilters().SingleAsync(item => item.Label == "PIEZA RACE0");
-        // The stored brand is the code, and the item it created remains saveable.
         Assert.That(JsonDocument.Parse(item.Attributes!).RootElement.GetProperty("Brand").GetString(),
             Is.EqualTo("RACE0"));
         var put = await Client.PutAsJsonAsync($"/api/item/{item.Id}", new
@@ -202,7 +193,6 @@ public sealed class ConstantCatalogAuditTests : ApiTestBase
         Assert.That(second.StatusCode, Is.EqualTo(HttpStatusCode.Conflict), await second.Content.ReadAsStringAsync());
         Assert.That(await second.Content.ReadAsStringAsync(), Does.Contain("Duplicate label"));
 
-        // The same refusal when a rename would take the label another row already carries.
         var rename = await Client.PutAsJsonAsync("/api/constants/4000", new
         {
             id = 4000, group = "Brand", label = "Etiqueta Doble", icon = "", description = "",
@@ -241,7 +231,6 @@ public sealed class ConstantCatalogAuditTests : ApiTestBase
     [Test]
     public async Task AValueSpelledAsALabel_IsStoredAsItsCode()
     {
-        // A constant whose display name and code differ on purpose.
         var created = await Client.PostAsJsonAsync("/api/constants", new
         {
             group = "Brand", label = "Zeta Pro", code = "ZZ9", icon = "", description = "",
@@ -263,8 +252,6 @@ public sealed class ConstantCatalogAuditTests : ApiTestBase
             .GetProperty("attributes").GetString(),
             Is.EqualTo("{\"Brand\":\"ZZ9\"}"), "the label arrived, the code is what got stored");
 
-        // The same resolution the importer applies, down to the case: the seed spells AMPEG and a
-        // file writing 'ampeg' lands as AMPEG, so the API answers the same to the same value.
         var put = await Client.PutAsJsonAsync($"/api/item/{itemId}", new
         {
             id = itemId, label = "ETIQUETA GUARDADA", icon = "", parentId = (int?)null,
@@ -318,7 +305,6 @@ public sealed class ConstantCatalogAuditTests : ApiTestBase
             Assert.That(refusal, Does.Contain("'Brand'"), "and it says which attribute");
         });
 
-        // The refusal kept everything readable: the archive restores, and the live item saves.
         var restored = await Client.PatchAsync($"/api/item/{secondId}/activate", null);
         Assert.That(restored.StatusCode, Is.EqualTo(HttpStatusCode.OK), await restored.Content.ReadAsStringAsync());
         var restoredId = (await restored.Content.ReadFromJsonAsync<JsonElement>(Json)).GetProperty("id").GetInt32();
@@ -326,7 +312,6 @@ public sealed class ConstantCatalogAuditTests : ApiTestBase
         Assert.That(stillThere.StatusCode, Is.EqualTo(HttpStatusCode.Conflict),
             "now two live items carry the code");
 
-        // Free both usages and the code is deletable again — and free to be recreated.
         foreach (var (id, label) in new[] { (firstId, "USO VIVO DE DW"), (restoredId, "USO ARCHIVADO DE DW") })
         {
             var edit = await Client.PutAsJsonAsync($"/api/item/{id}", new
@@ -339,8 +324,6 @@ public sealed class ConstantCatalogAuditTests : ApiTestBase
         }
         var freed = await Client.DeleteAsync($"/api/constants/{dwId}");
         Assert.That(freed.StatusCode, Is.EqualTo(HttpStatusCode.NoContent), await freed.Content.ReadAsStringAsync());
-        // The first delete is logical and the inactive row still owns the unique index: the second
-        // reaches behind the query filter and removes it, exactly like the delete-probe flow.
         Assert.That((await Client.DeleteAsync($"/api/constants/{dwId}")).StatusCode,
             Is.EqualTo(HttpStatusCode.NoContent));
         var recreated = await Client.PostAsJsonAsync("/api/constants", new
@@ -392,7 +375,6 @@ public sealed class ConstantCatalogAuditTests : ApiTestBase
         var deleted = await Client.DeleteAsync($"/api/item/{itemId}");
         Assert.That(deleted.StatusCode, Is.EqualTo(HttpStatusCode.NoContent), await deleted.Content.ReadAsStringAsync());
 
-        // Simulate an archive written before the contract knew what a valid attribute is.
         using (var scope = PersonaScope())
         {
             var context = scope.ServiceProvider.GetRequiredService<ApplicationContext>();
@@ -412,7 +394,6 @@ public sealed class ConstantCatalogAuditTests : ApiTestBase
             Assert.That(refusedCount, Is.EqualTo(before), "the refused restore wrote nothing");
         });
 
-        // The archive is untouched: fixing the data and trying again works.
         using (var scope = PersonaScope())
         {
             var context = scope.ServiceProvider.GetRequiredService<ApplicationContext>();

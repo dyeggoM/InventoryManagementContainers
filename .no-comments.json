@@ -1,0 +1,5 @@
+{
+  "mode": "absolute",
+  "directives": ["quasar:entry-point"],
+  "exempt": ["IMCAPI/Migrations/*", ".githooks/*", "imcui/src/router/typed-router.d.ts"]
+}

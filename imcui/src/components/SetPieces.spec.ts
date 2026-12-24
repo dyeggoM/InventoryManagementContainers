@@ -4,9 +4,6 @@ import { mount, type VueWrapper } from '@vue/test-utils';
 import SetPieces from './SetPieces.vue';
 import type { Item } from '@services/items';
 
-// Quasar is stubbed down to what this section reads: which controls exist, what they are labelled,
-// whether they can be pressed, and what the dialog shows once it is open. `services/search.ts` and
-// `prettyLabel` stay real — the dialog is meant to search exactly like the tree.
 const QBtn = defineComponent({
   name: 'QBtn',
   props: {
@@ -95,7 +92,6 @@ const QCheckbox = defineComponent({
   },
 });
 
-/** Slots only: a card, a section, a toolbar add nothing this spec reads. */
 function passthrough(name: string) {
   return defineComponent({
     name,
@@ -194,7 +190,6 @@ function button(wrapper: VueWrapper, label: string) {
   return found;
 }
 
-/** The add button: its label is the only one the section shows while the dialog is closed. */
 function addButton(wrapper: VueWrapper) {
   return button(wrapper, 'Añadir piezas');
 }
@@ -224,7 +219,6 @@ describe('SetPieces', () => {
     expect(wrapper.findAll('.set-pieces__row')).toHaveLength(2);
     expect(wrapper.text()).toContain('Boom stand');
     expect(wrapper.text()).toContain('DW · -H0001');
-    // A piece with no code shows the brand alone, not a dangling separator.
     expect(wrapper.text()).toContain('Pearl');
     expect(wrapper.text()).not.toContain('Pearl ·');
   });
@@ -248,7 +242,6 @@ describe('SetPieces', () => {
 
     expect(wrapper.findAllComponents({ name: 'QBtn' })).toHaveLength(0);
     expect(wrapper.text()).toContain('Boom stand');
-    // Nothing to press, and the picker is never opened: there is no way to add pieces at all.
     expect(wrapper.find('.q-dialog-stub').attributes('data-open')).toBe('false');
   });
 
@@ -278,7 +271,6 @@ describe('SetPieces', () => {
       'Strap',
       'Snare drumPearl',
     ]);
-    // The pieces of this set are not offered again: attaching one would move it out of the set.
     expect(wrapper.find('.q-dialog-stub').text()).not.toContain('Boom stand');
   });
 
@@ -290,7 +282,6 @@ describe('SetPieces', () => {
     expect(rowLabels(wrapper)).toEqual(['Base de brazoYamaha · -H0004']);
 
     await searchInput(wrapper).vm.$emit('update:modelValue', 'pearl');
-    // One match by brand, and the row says which attribute matched, as the tree does.
     expect(rowLabels(wrapper)).toEqual(['Snare drumBrand · Pearl']);
     expect(wrapper.text()).toContain('1 coincidencia');
 
@@ -314,7 +305,6 @@ describe('SetPieces', () => {
 
     await confirm.trigger('click');
 
-    // One call for the selection, then the dialog closes and forgets the ticks.
     expect(wrapper.emitted('add')).toEqual([[[21, 23]]]);
     expect(wrapper.find('.q-dialog-stub').attributes('data-open')).toBe('false');
   });
@@ -342,7 +332,6 @@ describe('SetPieces', () => {
     await searchInput(wrapper).vm.$emit('update:modelValue', 'pearl');
     await wrapper.find('input[data-val="23"]').trigger('change');
 
-    // Cancel, then open again: the previous question must not come back answered.
     await button(wrapper, 'Cancelar').trigger('click');
     await openPicker(wrapper);
 

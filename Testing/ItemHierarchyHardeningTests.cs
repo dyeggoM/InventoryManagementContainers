@@ -11,19 +11,11 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Testing;
 
-/// <summary>
-/// The three hierarchy answers that have to agree with the rest: a restore under a chain that already
-/// loops, a delete a foreign child blocks, and the wait one writer imposes on another.
-/// </summary>
 [TestFixture]
 public sealed class ItemHierarchyHardeningTests : ApiTestBase
 {
     protected override bool FreshApiPerTest => true;
 
-    /// <summary>
-    /// Post and Put refuse a parent chain that already contains a cycle; a restore used to skip that
-    /// check and put the record back under a node the tree cannot paint.
-    /// </summary>
     [Test]
     public async Task Activate_UnderAnAlreadyLoopingParent_IsRefusedWithTheSameMessageAsPostAndPut()
     {
@@ -33,7 +25,6 @@ public sealed class ItemHierarchyHardeningTests : ApiTestBase
 
         using (var scope = PersonaScope())
         {
-            // Only corruption leaves a self-parented row behind, and that is the state the guard is for.
             var db = scope.ServiceProvider.GetRequiredService<ApplicationContext>();
             var row = await db.Items.IgnoreQueryFilters().SingleAsync(item => item.Id == parent);
             row.ParentId = parent;
@@ -53,19 +44,12 @@ public sealed class ItemHierarchyHardeningTests : ApiTestBase
             "a refused restore writes nothing");
     }
 
-    /// <summary>
-    /// The pre-check counts this organization's children, because that is what the caller can see and
-    /// move. The foreign-key failure that follows has no such filter, so the diagnosis must not either:
-    /// a child row of another organization used to turn the honest 409 into a 500.
-    /// </summary>
     [Test]
     public async Task Delete_WithAChildOfAnotherOrganization_AnswersConflictAndSaysHowMany()
     {
         var parent = await CreateItem("parent-of-a-foreign-child");
         using (var scope = Factory.Services.CreateScope())
         {
-            // Written under the other organization, not smuggled in under this one: the interceptor
-            // derives TenantId from the scope, which is exactly how only corruption produces this row.
             scope.ServiceProvider.GetRequiredService<TenantScope>().SelectSystemTenant(900002);
             var db = scope.ServiceProvider.GetRequiredService<ApplicationContext>();
             db.Items.Add(new Item { Label = "foreign-child", ParentId = parent, Attributes = "{}" });
@@ -88,12 +72,6 @@ public sealed class ItemHierarchyHardeningTests : ApiTestBase
             "the delete was refused, not carried out");
     }
 
-    /// <summary>
-    /// The mechanism behind the retracted promise, measured. `PRAGMA busy_timeout = 500` is SQLite's
-    /// busy handler, and a held writer lock is not what it decides about: it says 500 ms and a
-    /// `BEGIN IMMEDIATE` still waits the whole hold, because Microsoft.Data.Sqlite retries the
-    /// statement itself. The knob that bounds that retry is the connection's default timeout.
-    /// </summary>
     [Test]
     public async Task TheBusyTimeoutPragmaDoesNotBoundTheWaitButTheConnectionTimeoutDoes()
     {
@@ -144,7 +122,6 @@ public sealed class ItemHierarchyHardeningTests : ApiTestBase
         });
     }
 
-    /// <summary>Another writer holds the database's only write lock for a while, then rolls back.</summary>
     private async Task<LockHolder> HoldWriteLockAsync(TimeSpan duration)
     {
         var connection = new SqliteConnection($"Data Source={Factory.DatabasePath}");

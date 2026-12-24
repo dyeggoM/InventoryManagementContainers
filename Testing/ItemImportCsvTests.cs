@@ -4,14 +4,6 @@ using System.Text.Json;
 
 namespace Testing;
 
-/// <summary>
-/// The same feature, fed from a CSV instead of a workbook. The verdicts, the alias table, the dedupe
-/// and the writer are the code under test already: what these pin is that the parse delivers the rows
-/// those parts expect — the Spanish locale's `;`, RFC 4180 quoting, and a file whose only name is its
-/// own.
-///
-/// Every CSV case is its own fixture file, so a failure names the file that broke.
-/// </summary>
 [NonParallelizable]
 [TestFixture]
 public sealed class ItemImportCsvTests : ApiTestBase
@@ -20,8 +12,6 @@ public sealed class ItemImportCsvTests : ApiTestBase
     [Test]
     public async Task Preview_JudgesTheCsvRowsExactlyLikeTheEquivalentWorkbook()
     {
-        // import-sample.csv carries the STOCK sheet of import-sample.xlsx: same rows, same codes,
-        // same descriptions. The parse differs; the verdict must not.
         var workbook = await Preview("import-sample.xlsx", Xlsx);
         var expected = Items(workbook)
             .ToDictionary(item => Label(item)!, item => item.GetProperty("status").GetString()!);
@@ -30,7 +20,6 @@ public sealed class ItemImportCsvTests : ApiTestBase
         var actual = Items(csv)
             .ToDictionary(item => Label(item)!, item => item.GetProperty("status").GetString()!);
 
-        // The workbook also carries the CASES sheet, which the CSV does not: compare the rows both hold.
         var shared = actual.Keys.Intersect(expected.Keys).ToList();
         Assert.That(shared, Is.Not.Empty);
         foreach (var label in shared)
@@ -88,8 +77,6 @@ public sealed class ItemImportCsvTests : ApiTestBase
             Assert.That(item.GetProperty("notes").GetString(),
                 Is.EqualTo("NOTA CON COMA, Y PUNTO Y COMA; DENTRO DE UNA CELDA"),
                 "the delimiters inside the quotes belong to the cell");
-            // A split row would have shifted every column after it, so the code and the brand are the
-            // evidence: they are in the cells the header named.
             Assert.That(item.GetProperty("code").GetString(), Is.EqualTo("-T0001"));
             Assert.That(item.GetProperty("brand").GetString(), Is.EqualTo("DW"));
         });
@@ -127,8 +114,6 @@ public sealed class ItemImportCsvTests : ApiTestBase
     [Test]
     public async Task Preview_ReadsACommaExportWithItsHeaderOnTheFirstRow()
     {
-        // import-cases.csv is the CASES sheet of the workbook, comma separated and without a title
-        // row: if the delimiter were guessed wrong this would be one unnamed column and no records.
         var preview = await Preview("import-cases.csv", Csv);
         var sheet = preview.GetProperty("sheets").EnumerateArray().Single();
         var item = ItemsOfSheet(sheet).Single();
@@ -164,17 +149,10 @@ public sealed class ItemImportCsvTests : ApiTestBase
 
 }
 
-/// <summary>
-/// The second call on a CSV file: the tree it builds is the one the workbook builds, with the file's
-/// name as its root. Each test gets its own database, because these tests change the tree.
-/// </summary>
 [NonParallelizable]
 [TestFixture]
 public sealed class ItemImportCsvWriteTests : ApiTestBase
 {
-    /// <summary>
-    /// Each test writes to the tree, so each one needs a database nothing else has touched.
-    /// </summary>
     protected override bool FreshApiPerTest => true;
 
     [Test]

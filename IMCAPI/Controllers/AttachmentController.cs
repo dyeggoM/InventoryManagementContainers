@@ -10,7 +10,6 @@ namespace IMCAPI.Controllers;
 
 [Route("api/[controller]")]
 [ApiController]
-//[Authorize]
 public class AttachmentController : BaseController<Attachment>
 {
     IRepository<Attachment> _repository;
@@ -29,9 +28,6 @@ public class AttachmentController : BaseController<Attachment>
     [Authorize(Policy = "RequiereEscritura")]
     public override async Task<IActionResult> Post(Attachment data)
     {
-        // The JSON route writes the bytes before the row for the same reason the multipart one
-        // did, so it needs the same two guards: the record has to exist, and a failed insert has
-        // to take its file with it.
         if (data.ItemId <= 0) return BadRequest("An attachment needs the record it belongs to");
         if (!await _context.Items.AnyAsync(item => item.Id == data.ItemId))
             return BadRequest($"Record {data.ItemId} does not exist.");
@@ -42,9 +38,6 @@ public class AttachmentController : BaseController<Attachment>
 
         try
         {
-            // Not `base.Post`: that helper catches the exception and answers 500, which made the
-            // cleanup unreachable and left the file behind. The insert is done here so a failure
-            // can remove what it just wrote before the 500 goes out.
             await _repository.Add(data);
             return Ok(data);
         }
@@ -55,10 +48,6 @@ public class AttachmentController : BaseController<Attachment>
         }
     }
 
-    /// <summary>
-    /// The same upload as a multipart form: the bytes travel as bytes instead of base64 inside
-    /// JSON, which is a third smaller and does not hold the whole photo twice in memory.
-    /// </summary>
     [HttpPost("upload")]
     [RequestSizeLimit(25 * 1024 * 1024)]
     [Authorize(Policy = "RequiereEscritura")]
@@ -70,9 +59,6 @@ public class AttachmentController : BaseController<Attachment>
         if (file.Length > AttachmentStorage.MaxBytes)
             return BadRequest($"The file is larger than {AttachmentStorage.MaxBytes / (1024 * 1024)} MB");
 
-        // The bytes are written to disk before the row exists, so a record id that does not exist
-        // used to answer 500 and leave a file behind that no route could name or delete. Look the
-        // record up first, and clean the file up if the insert still fails.
         if (!await _context.Items.AnyAsync(item => item.Id == itemId))
             return BadRequest($"Record {itemId} does not exist.");
 
@@ -113,7 +99,6 @@ public class AttachmentController : BaseController<Attachment>
     public override async Task<IActionResult> Put(int id, Attachment data)
     {
         if (id != data.Id) return BadRequest();
-        // A foreign item and a missing item are both outside this request's tenant-filtered tree.
         if (data.ItemId <= 0 || !await _context.Items.AnyAsync(item => item.Id == data.ItemId))
             return BadRequest("The attachment needs a record in this organization.");
         return await base.Put(id, data);
@@ -133,7 +118,6 @@ public class AttachmentController : BaseController<Attachment>
         return result;
     }
 
-    /// <summary>The original file, as stored on disk.</summary>
     [HttpGet("{id:int}/file")]
     [Authorize(Policy = "RequiereLectura")]
     [ProducesResponseType(StatusCodes.Status200OK)]

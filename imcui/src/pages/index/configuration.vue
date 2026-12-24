@@ -87,8 +87,6 @@ import { useAuthStore } from '../../stores/auth-store';
 import { constantsService, type Constants } from '@services/constants';
 
 const auth = useAuthStore();
-// Configuration is an admin page; the guard already enforces it, this keeps the form honest for a
-// superadmin who is impersonating somebody.
 const canWrite = computed(() => auth.canWrite);
 
 const blank = (): Constants => ({
@@ -103,7 +101,6 @@ const blank = (): Constants => ({
   parent: undefined,
 });
 
-/** The stored values are the API's vocabulary; only what the user reads is Spanish. */
 const dataTypes = [
   { label: 'Texto', value: 'Text' },
   { label: 'Número', value: 'Number' },
@@ -112,16 +109,11 @@ const dataTypes = [
   { label: 'Texto largo', value: 'LongText' },
 ];
 
-/**
- * Only a child of the Attribute group describes an item field, so only it has a data type. The
- * group is an identity, not a word on the screen: Configuration can call that node «Atributo».
- */
 const ATTRIBUTE_GROUP_CODE = 'Attribute';
 const isAttributeDefinition = computed(
   () => treeItem.value.group === ATTRIBUTE_GROUP_CODE && (treeItem.value.parentId ?? 0) > 0,
 );
 
-/** The stored data type, not its label: the select shows «Importe» and the value is `Money`. */
 const typeHint = computed(() => {
   switch (treeItem.value.dataType) {
     case 'Money':
@@ -168,7 +160,6 @@ const {
   emptyMessage: 'Todavía no hay constantes',
   deleteHint: 'Sus constantes hijas se eliminan con ella.',
   splitter: 30,
-  // Only the entry: a constant is a name, an icon and a parent.
   dirtySnapshot: (entry) => JSON.stringify(entry),
 });
 

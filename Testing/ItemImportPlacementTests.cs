@@ -6,18 +6,10 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Testing;
 
-/// <summary>
-/// The import keeps the configuration's shape. A spreadsheet row knows its SUB CATEGORIA, and the
-/// SUB CATEGORIA belongs to a Category in `Constants` — so the tree the import builds is
-/// `Hardware → BASE TECLADO SENCILLA → elemento`, not `BACKLINE → BASE TECLADO → elemento` with the
-/// sheet as an invented root. These tests pin the placement rules end to end: what the preview
-/// promises, and what the import then writes.
-/// </summary>
 [NonParallelizable]
 [TestFixture]
 public sealed class ItemImportPlacementTests : ApiTestBase
 {
-    /// <summary>The category, then the group, then the label — the shape of the tree.</summary>
     private static Dictionary<string, Dictionary<string, string[]>> Tree(JsonElement preview) =>
         preview.GetProperty("sheets").EnumerateArray().ToDictionary(
             sheet => sheet.GetProperty("name").GetString()!,
@@ -76,7 +68,6 @@ public sealed class ItemImportPlacementTests : ApiTestBase
                 "nothing in the configuration owns it, so it is not green");
         });
 
-        // Every yellow row says why, in the row itself, not only in the group header.
         var reasons = preview.GetProperty("sheets").EnumerateArray()
             .SelectMany(sheet => sheet.GetProperty("groups").EnumerateArray())
             .SelectMany(group => group.GetProperty("items").EnumerateArray())
@@ -93,10 +84,6 @@ public sealed class ItemImportPlacementTests : ApiTestBase
     [Order(1)]
     public async Task AnAccentedSubcategoryFindsTheConfigurationEntryThatHasNoAccent()
     {
-        // This has to be an integration test, not a unit one: the API runs with
-        // InvariantGlobalization, so Unicode normalization folds in the test project and is a no-op
-        // there — measured, after the ladder matched in a unit test while the running API parked
-        // SILLA BATERÍA in Other. The fold is a table now, and this is the test that proves it.
         var tree = Tree(await Preview("import-accents.csv", Csv));
 
         Assert.Multiple(() =>
@@ -203,8 +190,6 @@ public sealed class ItemImportPlacementTests : ApiTestBase
     [Order(2)]
     public async Task Import_WritesTheConfigurationTree_NotTheSheetNames()
     {
-        // includeYellow is left out of the body on purpose: what the route does with nothing said
-        // about the yellow rows is part of what this test pins.
         var response = await PostImport("import-placement.csv", Csv, includeYellow: null);
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), await response.Content.ReadAsStringAsync());
 
@@ -230,8 +215,6 @@ public sealed class ItemImportPlacementTests : ApiTestBase
             Assert.That(ParentOf("TORRE CONGA DOBLE"), Is.EqualTo("BASE CONGA DOBLE"));
             Assert.That(ParentOf("MICROFONO DE MANO"), Is.EqualTo("MICROFONOS"));
             Assert.That(items.Any(item => item.Label == "Estuches" && item.ParentId == null), Is.True);
-            // A case's category has no subcategories of its own: the record hangs off the root, not off
-            // a group named like its parent.
             Assert.That(ParentOf("ESTUCHE GRANDE"), Is.EqualTo("Estuches"),
                 "a subcategory that is the category itself is not created twice");
             Assert.That(items.Count(item => item.Label == "Estuches"), Is.EqualTo(1));

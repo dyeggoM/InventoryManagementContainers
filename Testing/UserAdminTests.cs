@@ -123,8 +123,6 @@ public sealed class UserAdminTests : ApiTestBase
             .FindByEmailAsync("bootstrap@example.test");
         Assert.Multiple(() =>
         {
-            // The token keeps the real identity in `sub`: impersonating a role must never turn the
-            // actor into a different account, or the audit trail would name somebody who did nothing.
             Assert.That(Claim("sub"), Is.EqualTo(actor!.Id));
             Assert.That(Claim("act"), Is.EqualTo(actor.Id));
             Assert.That(Claim("act_email"), Is.EqualTo(actor.Email));
@@ -149,9 +147,6 @@ public sealed class UserAdminTests : ApiTestBase
         Assert.That((await impersonated.PatchAsync("/api/item/1/activate", content: null)).StatusCode,
             Is.EqualTo(HttpStatusCode.Forbidden), "restoring is a write and stays blocked");
 
-        // Ending the borrow is done from the actor's own session (the browser keeps its refresh
-        // cookie), never from a bare holder of the borrowed token — that holder cannot be allowed to
-        // collect the actor's token, which is what StopImpersonation_WithoutTheActorsSession pins.
         var bareStop = await impersonated.PostAsync("/api/auth/stop-impersonation", content: null);
         Assert.Multiple(async () =>
         {
@@ -159,9 +154,6 @@ public sealed class UserAdminTests : ApiTestBase
                 "a bare bearer ends the borrow but is handed nothing");
             Assert.That(await bareStop.Content.ReadAsStringAsync(), Does.Not.Contain("access_token"));
         });
-        // The actor's own session is the one that can collect their token back; that path has its own
-        // test (StopImpersonation_WithTheActorsOwnSession_ReturnsTheirToken), and this borrow is already
-        // over. What matters here: the bare holder got nothing, and the pair below is complete.
 
         var audit = scope.ServiceProvider.GetRequiredService<ApplicationContext>().AuditLogs;
         var startAudit = await audit.OrderByDescending(row => row.Id)
@@ -226,7 +218,6 @@ public sealed class UserAdminTests : ApiTestBase
         using var chosen = await LoginAs(chosenEmail, "ChosenPass!42");
         Assert.That((await chosen.GetAsync("/api/item")).StatusCode, Is.EqualTo(HttpStatusCode.OK));
 
-        // No password in the request: the server generates one and shows it exactly once.
         var generatedEmail = $"generated-{Guid.NewGuid():N}@example.test";
         var generated = await root.PostAsJsonAsync("/api/users", new { email = generatedEmail, roles = new[] { "lector" } });
         Assert.That(generated.StatusCode, Is.EqualTo(HttpStatusCode.Created), await generated.Content.ReadAsStringAsync());
@@ -256,9 +247,6 @@ public sealed class UserAdminTests : ApiTestBase
         var reset = await root.PostAsJsonAsync($"/api/users/{id}/password", new { password = "ResetPass!22" });
         Assert.That(reset.StatusCode, Is.EqualTo(HttpStatusCode.OK), await reset.Content.ReadAsStringAsync());
 
-        // The reset rotates the security stamp, and the pipeline compares it: a token minted before the
-        // reset must stop working at once, or "reset the password because it leaked" would leave the
-        // attacker's 15-minute access token alive.
         Assert.That((await before.GetAsync("/api/item")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized),
             "a reset invalidates the access tokens minted against the old security stamp");
 
@@ -266,8 +254,6 @@ public sealed class UserAdminTests : ApiTestBase
         var staleLogin = await stale.PostAsJsonAsync("/api/auth/login", new { email, password = "OriginalPass!1" });
         Assert.That(staleLogin.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized), "the old password stops working");
 
-        // The revocation is checked before logging in again, or the new session's own refresh token
-        // would make the assertion meaningless.
         using (var scope = PersonaScope())
         {
             var context = scope.ServiceProvider.GetRequiredService<ApplicationContext>();
@@ -311,9 +297,6 @@ public sealed class UserAdminTests : ApiTestBase
         var promoted = await root.PutAsJsonAsync($"/api/users/{id}/roles", new { roles = new[] { "operador" } });
         Assert.That(promoted.StatusCode, Is.EqualTo(HttpStatusCode.NoContent), await promoted.Content.ReadAsStringAsync());
 
-        // The roles inside the token are stale, and the stamp is what the pipeline compares: the
-        // token minted before the change must stop working instead of carrying the old role until
-        // it expires.
         Assert.That((await holder.GetAsync("/api/item")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized),
             "a role change invalidates the token minted under the previous roles");
 
@@ -323,12 +306,6 @@ public sealed class UserAdminTests : ApiTestBase
             Is.EqualTo(HttpStatusCode.OK), "the new token carries the new role");
     }
 
-    /// <summary>
-    /// The borrowed token is a bearer handed to a read-only session. If holding it were enough to
-    /// collect the actor's own token, the whole promise would be one request away: measured before
-    /// the guard, a superadmin+lector borrow was exchanged for a 15-minute superadmin token with
-    /// write, without a cookie and without a password.
-    /// </summary>
     [Test]
     public async Task StopImpersonation_WithoutTheActorsSession_DoesNotHandOutTheActorsToken()
     {
@@ -338,7 +315,6 @@ public sealed class UserAdminTests : ApiTestBase
         var borrowed = (await start.Content.ReadFromJsonAsync<JsonElement>(Json))
             .GetProperty("access_token").GetString()!;
 
-        // A holder of the borrowed token and nothing else: fresh client, so no refresh cookie.
         using var holder = Factory.CreateClient();
         holder.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", borrowed);
         var exchange = await holder.PostAsync("/api/auth/stop-impersonation", content: null);
@@ -350,7 +326,6 @@ public sealed class UserAdminTests : ApiTestBase
             Assert.That(await exchange.Content.ReadAsStringAsync(), Does.Not.Contain("access_token"));
         });
 
-        // The escalation it used to allow: the token it never got — and the borrow is gone with it.
         var users = await holder.GetAsync("/api/users");
         Assert.That(users.StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized),
             "the token died with the borrow, so nothing wider is reachable");
@@ -365,7 +340,6 @@ public sealed class UserAdminTests : ApiTestBase
         var borrowed = (await start.Content.ReadFromJsonAsync<JsonElement>(Json))
             .GetProperty("access_token").GetString()!;
 
-        // The same client that started the impersonation holds the refresh cookie: that is the proof.
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/stop-impersonation");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", borrowed);
         var response = await root.SendAsync(request);
@@ -396,17 +370,14 @@ public sealed class UserAdminTests : ApiTestBase
         holder.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", borrowed);
         Assert.That((await holder.GetAsync("/api/item")).StatusCode, Is.EqualTo(HttpStatusCode.OK), "live borrow reads");
 
-        // A holder without the actor's cookie ends the borrow but gets no token back.
         var firstStop = await holder.PostAsync("/api/auth/stop-impersonation", content: null);
         Assert.That(firstStop.StatusCode, Is.EqualTo(HttpStatusCode.NoContent),
             "the borrow closes; the actor's token is not handed to a bare holder");
         Assert.That(await firstStop.Content.ReadAsStringAsync(), Does.Not.Contain("access_token"));
 
-        // …and the token that was borrowed stops working immediately, not in seven minutes.
         Assert.That((await holder.GetAsync("/api/item")).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized),
             "an ended borrow is a dead token");
 
-        // A second stop finds nothing to end: single use, from any holder.
         using var actor = await LoginAsSuperadmin();
         using var second = new HttpRequestMessage(HttpMethod.Post, "/api/auth/stop-impersonation");
         second.Headers.Authorization = new AuthenticationHeaderValue("Bearer", borrowed);
@@ -429,7 +400,6 @@ public sealed class UserAdminTests : ApiTestBase
         var borrowed = payload.GetProperty("access_token").GetString()!;
         var sessionId = payload.GetProperty("impersonation_session").GetString()!;
 
-        // Let the borrow run out without waiting seven minutes for it.
         using (var scope = PersonaScope())
         {
             var context = scope.ServiceProvider.GetRequiredService<ApplicationContext>();
@@ -468,7 +438,6 @@ public sealed class UserAdminTests : ApiTestBase
             Assert.That(startRow.AfterJson, Does.Contain(sessionId), "and the payload keeps the pairing");
         });
 
-        // The session's own row is bookkeeping, not a business change: no Update row for it.
         Assert.That(await context.AuditLogs.AnyAsync(row => row.Entity == "ImpersonationSession"), Is.False);
     }
 

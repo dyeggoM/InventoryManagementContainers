@@ -8,24 +8,14 @@ using Placement = IMCAPI.Services.SubcategoryPlacement.Placement;
 
 namespace IMCAPI.Services;
 
-/// <summary>
-/// Reads a spreadsheet of stock and answers what would happen if it were imported: the tree it
-/// describes, and a red/yellow/green verdict per row. It writes nothing — the import itself is a
-/// separate, explicit step — so a user can look at the answer before anything changes.
-///
-/// The shape it expects is the one the workshop already keeps: a sheet per category, a row per
-/// physical element, a SUB CATEGORIA column that groups them. Anything else it does not invent.
-/// </summary>
 public sealed class ItemImporter
 {
     public const string Green = "green";
     public const string Yellow = "yellow";
     public const string Red = "red";
 
-    /// <summary>A code is an identifier, not prose: letters, digits, dot, dash, underscore.</summary>
     private static readonly Regex CodeShape = new("^[A-Za-z0-9._-]{1,64}$", RegexOptions.Compiled);
 
-    /// <summary>Rows whose first cell looks like a record id rather than a section title.</summary>
     private static readonly Regex CodeLike = new(@"^-?[A-Za-z]{1,4}\d{2,}", RegexOptions.Compiled);
 
     private readonly ApplicationContext _context;
@@ -41,12 +31,9 @@ public sealed class ItemImporter
         _audit = audit;
         _placement = placement;
         _tenant = tenant;
-        // The same bound the hierarchy routes enforce: an import that writes level 3 under a limit of
-        // 2 would hand the API a tree it would have refused to create.
         _maxDepth = ItemHierarchyLimits.ResolveMaxDepth(configuration);
     }
 
-    /// <summary>What an import did, so the answer can be checked against the file.</summary>
     public sealed record ImportResult(int CreatedSheets, int CreatedGroups, int CreatedItems,
         int SkippedRed, int SkippedYellow, int SkippedExisting, bool IncludeYellow,
         int Corrected = 0, IReadOnlyList<string>? CorrectionIssues = null);
@@ -56,25 +43,14 @@ public sealed class ItemImporter
         string? Source = null, IReadOnlyDictionary<string, string?>? Raw = null,
         IReadOnlyDictionary<string, string>? Attributes = null);
 
-    /// <summary>In Attributes, null leaves the file value unchanged; empty removes the attribute.</summary>
     public sealed record ImportCorrection(int Row, IReadOnlyDictionary<string, string?> Fields,
         string? Source = null, IReadOnlyDictionary<string, string?>? Attributes = null);
 
-    /// <summary>
-    /// A group is what the file calls a SUB CATEGORIA, named the way the configuration names it: that
-    /// label is what the import creates under the category, so the tree it builds is the tree the
-    /// application already has. <paramref name="Note"/> says when the file spelled it differently.
-    /// </summary>
     public sealed record ImportGroup(string Name, string Status, int Green, int Yellow, int Red,
         IReadOnlyList<ImportItem> Items, string? Note = null, ImportSuggestion? Suggestion = null);
 
     public sealed record ImportSuggestion(string Label, string Category, int Percent);
 
-    /// <summary>
-    /// One configuration category and what would land under it. The name is no longer the spreadsheet
-    /// sheet: a row's parent is the Category that owns its subcategory in `Constants`, so the same
-    /// subcategory written across two sheets ends up in one place.
-    /// </summary>
     public sealed record ImportSheet(string Name, string Status, int Green, int Yellow, int Red,
         int SkippedSections, IReadOnlyList<ImportGroup> Groups);
 
@@ -89,32 +65,20 @@ public sealed class ItemImporter
         public IReadOnlyList<string> CorrectionIssues { get; init; } = Array.Empty<string>();
     }
 
-    /// <param name="format">
-    /// Which reader to use. The caller knows the extension, so this is told, never guessed.
-    /// </param>
-    /// <param name="sourceName">
-    /// The file name for a CSV, which has no sheet names of its own; the tree's root takes it. Ignored
-    /// for a workbook, whose sheets name themselves.
-    /// </param>
     public async Task<ImportPreview> PreviewAsync(Stream stream, int organizationId, ImportFormat format = ImportFormat.Workbook,
         string? sourceName = null, CancellationToken cancellationToken = default,
         IReadOnlyList<ImportCorrection>? corrections = null, IReadOnlyList<string>? correctionIssues = null) =>
         (await BuildAsync(stream, organizationId, format, sourceName, cancellationToken, corrections, correctionIssues)).Preview;
 
-    /// <summary>The preview and the rows it is made of: one parse serves both calls.</summary>
     private async Task<(ImportPreview Preview, List<(string Category, string Group, ImportItem Item)> Rows,
         int Corrected)> BuildAsync(
         Stream stream, int organizationId, ImportFormat format, string? sourceName, CancellationToken cancellationToken,
         IReadOnlyList<ImportCorrection>? corrections, IReadOnlyList<string>? correctionIssues)
     {
-        // .xls needs the code pages; .xlsx does not, but registering once is harmless and the
-        // registration is idempotent.
         System.Text.Encoding.RegisterProvider(System.Text.CodePagesEncodingProvider.Instance);
 
         var brands = await KnownBrandsAsync(organizationId, cancellationToken);
         var takenCodes = await ExistingCodesAsync(organizationId, cancellationToken);
-        // The configuration decides the tree: a row's parent is the Category that owns its
-        // subcategory, not the sheet it happens to sit on.
         var categories = await _placement.LoadAsync(organizationId, cancellationToken);
 
         var issues = new List<ImportIssue>();
@@ -141,8 +105,6 @@ public sealed class ItemImporter
             }
             selected[(matches[0].Sheet, matches[0].Row)] = correction;
         }
-        // Decide code collisions across the whole workbook before judging any sheet. Otherwise an
-        // attempted repair could mark an unrelated, previously importable row red.
         var fileCodes = sources.SelectMany(source =>
         {
             var index = source.Rows.FindIndex(row => ImportSourceReader.HeaderMap(row.Cells).ContainsKey("description"));
@@ -172,8 +134,6 @@ public sealed class ItemImporter
         {
             if (rows.Count == 0) continue;
 
-            // The header is the first row that names the columns: some sheets carry a title row
-            // ("CASES") above it, and a sheet without one is not importable at all.
             var headerIndex = rows.FindIndex(row => ImportSourceReader.HeaderMap(row.Cells).ContainsKey("description"));
             if (headerIndex < 0)
             {
@@ -207,7 +167,6 @@ public sealed class ItemImporter
                     };
                     if (column == "code")
                     {
-                        // The explicit code (or the file code) is what collision checks and storage use.
                         if (!string.Equals(ImportSourceReader.CleanOrNull(value), ImportSourceReader.CleanOrNull(cells.GetValueOrDefault("code")),
                             StringComparison.Ordinal))
                             correctionMessages.Add($"Fila {row.Row} ({sheetName}): attributes.Code no coincide con code; prevalece code.");
@@ -241,8 +200,6 @@ public sealed class ItemImporter
             issues.Add(new ImportIssue("*", 0, Red, $"El código {duplicate} aparece más de una vez en el fichero."));
         }
 
-        // A duplicated code is a problem for every row that carries it, not just the second one:
-        // importing the first and refusing the twin would leave the file half in.
         if (duplicates.Count > 0)
         {
             planned = planned.Select(row => row.Item.Code is not null && duplicates.Contains(row.Item.Code)
@@ -260,12 +217,6 @@ public sealed class ItemImporter
                 : row).ToList();
         }
 
-        // The API refuses to place a record past ITEMS_MAX_DEPTH, and the import writes the same tree:
-        // the category is the root, the subcategory the level under it, and the row the level after
-        // that (a row whose subcategory is the category itself stops one level earlier). A row that
-        // would land deeper is red with the reason and stays in the preview — counted as rejected —
-        // instead of being written into a hierarchy the routes would have refused, and instead of
-        // aborting an import whose other rows are fine.
         for (var index = 0; index < planned.Count; index++)
         {
             var (placement, item) = planned[index];
@@ -280,7 +231,6 @@ public sealed class ItemImporter
             issues.Add(new ImportIssue(item.Source ?? "*", item.Row, Red, reason));
         }
 
-        // Count only edits whose final verdict is importable; a failed repair remains a red row.
         applied = planned.Count(row => row.Item.Status != Red &&
             selected.ContainsKey((row.Item.Source!, row.Item.Row)) &&
             !correctionMessages.Any(message => message.Contains($"Fila {row.Item.Row} ({row.Item.Source}): corrección inválida")));
@@ -294,8 +244,6 @@ public sealed class ItemImporter
             }
         }).ToList();
 
-        // Rows are grouped by destination, not by source: two sheets that write the same subcategory
-        // end up in one group under one category, which is the tree the application actually has.
         var sheets = planned
             .GroupBy(row => row.Placement.Category, StringComparer.Ordinal)
             .Select(category => new ImportSheet(category.Key,
@@ -321,8 +269,6 @@ public sealed class ItemImporter
             .ToList();
 
         var all = planned.Select(row => row.Item).ToList();
-        // `Rows` is the records the file describes; a section title is counted apart, so
-        // green + yellow + red adds up to it and nobody has to wonder where 18 rows went.
         var summary = new ImportSummary(
             Rows: all.Count,
             Sections: skippedSections,
@@ -332,8 +278,6 @@ public sealed class ItemImporter
             Importable: all.Count(item => item.Status != Red),
             Skipped: all.Count(item => item.Status == Red));
 
-        // A CSV is one sheet, so "no records" means the file holds nothing: answering with an empty
-        // tree would look like a successful import of zero rows.
         if (format == ImportFormat.Csv && summary.Rows == 0)
         {
             throw new ImportFileException(
@@ -350,14 +294,6 @@ public sealed class ItemImporter
         return (preview, rowsToWrite, applied);
     }
 
-    /// <summary>
-    /// Writes what the preview called green (and yellow, when asked) into the tree, in one
-    /// transaction, keeping the configuration's shape: the Category becomes the root, the
-    /// subcategory — spelled the way `Constants` spells it — becomes the level under it, and each row
-    /// becomes a record. Reds never go in. Running it twice on the same file creates nothing the
-    /// second time — a code that already exists, or a nameless record that is already there, is
-    /// skipped instead of duplicated.
-    /// </summary>
     public async Task<ImportResult> ImportAsync(Stream stream, int organizationId, int actingOrganizationId,
         ImportFormat format = ImportFormat.Workbook,
         string? sourceName = null, bool includeYellow = true,
@@ -373,8 +309,6 @@ public sealed class ItemImporter
         }
         if (imported.auditJson is not null && actingOrganizationId != organizationId)
         {
-            // Two rows: the destination records what arrived; the actor's organization records
-            // what it sent. This row is written after restoring the request tenant, before commit.
             await _audit.WriteAsync("ItemImport", "Item", null, cancellationToken: cancellationToken,
                 afterJson: imported.auditJson);
         }
@@ -401,9 +335,6 @@ public sealed class ItemImporter
 
         var existingCodes = await ExistingCodesAsync(organizationId, cancellationToken);
         var brands = await KnownBrandsAsync(organizationId, cancellationToken);
-        // The pairs that already exist today, so a codeless row is not created twice across runs.
-        // Rows created *during* this run are not added to this set on purpose: thirty identical
-        // rows in one file are thirty units, not thirty duplicates.
         var existingPairs = await ExistingPairsAsync(organizationId, cancellationToken);
 
         if (wanted.Count == 0)
@@ -421,23 +352,18 @@ public sealed class ItemImporter
 
         foreach (var category in wanted.GroupBy(row => row.Category, StringComparer.Ordinal))
         {
-            // The category is a record the configuration already names; if the tree has no root with
-            // that label yet, it is created once and every later import reuses it.
             var root = roots.FirstOrDefault(item => Same(item.Label, category.Key));
             if (root is null)
             {
                 root = NewItem(category.Key, parentId: null, organizationId);
                 _context.Items.Add(root);
-                await _context.SaveChangesAsync(cancellationToken); // the id is needed by its children
+                await _context.SaveChangesAsync(cancellationToken);
                 roots.Add(root);
                 createdSheets++;
             }
 
             foreach (var group in category.GroupBy(row => row.Group, StringComparer.Ordinal))
             {
-                // A subcategory that is the category itself (a case, whose category has no children of
-                // its own) hangs the record directly off the root: a group named like its parent would
-                // be the same level twice.
                 var parent = root;
                 if (!Same(group.Key, category.Key))
                 {
@@ -507,11 +433,6 @@ public sealed class ItemImporter
         };
     }
 
-    /// <summary>
-    /// The attribute bag an item stores: keys are the attribute codes and list values resolve to
-    /// the code of the catalog value they name — the file may spell a brand as code or label, and
-    /// both become the code. The preview keeps the file's own spelling in <see cref="ImportItem.Brand"/>.
-    /// </summary>
     private static Dictionary<string, string> ItemAttributes(ImportItem source,
         IReadOnlyDictionary<string, string>? brandCodes = null)
     {
@@ -521,7 +442,6 @@ public sealed class ItemImporter
             if (!string.IsNullOrWhiteSpace(value)) attributes[key] = value;
         }
         Put("Description", source.Label);
-        // Stored by code; the label is only another spelling of the same catalog value.
         Put("Brand", source.Brand is not null && brandCodes is not null
             && brandCodes.TryGetValue(ImportSourceReader.Clean(source.Brand), out var brandCode) ? brandCode : source.Brand);
         Put("Code", source.Code);
@@ -538,7 +458,6 @@ public sealed class ItemImporter
     private static bool Same(string? left, string? right) =>
         string.Equals(ImportSourceReader.Normalize(left), ImportSourceReader.Normalize(right), StringComparison.Ordinal);
 
-    /// <summary>Every (parent, name) already in the tree, so a nameless record is not created twice.</summary>
     private async Task<HashSet<(int?, string)>> ExistingPairsAsync(int organizationId, CancellationToken cancellationToken)
     {
         var rows = await _context.Items.ForOrganization(organizationId)
@@ -547,12 +466,6 @@ public sealed class ItemImporter
         return rows.Select(row => (row.ParentId, ImportSourceReader.Normalize(row.Label))).ToHashSet();
     }
 
-    /// <summary>
-    /// Reads one sheet into rows that already know where they would land. Nothing is written and
-    /// nothing is created here: the placement comes from `Constants`, so the preview can show the
-    /// exact tree the import would build — `Hardware → BASE TECLADO SENCILLA → <elemento>` — and a row
-    /// whose name the configuration does not know is marked for review instead of being guessed.
-    /// </summary>
     private (List<(Placement Placement, ImportItem Item)> Rows, int SkippedSections) BuildSheet(
         string name, IEnumerable<RawRow> rows, CategoryMap categories, IReadOnlyDictionary<string, string> brands,
         HashSet<string> takenCodes, Dictionary<string, int> seenCodes, HashSet<string> duplicates,
@@ -568,8 +481,6 @@ public sealed class ItemImporter
 
             if (description.Length == 0)
             {
-                // A section title ("HARDWARE", "FOOT SWITCH") is not a lost record; a row with a code
-                // or a brand and no name is.
                 if (LooksLikeSectionTitle(row)) { skippedSections++; continue; }
                 var rowCode = ImportSourceReader.Clean(row.Cells.GetValueOrDefault("code"));
                 var orphan = SubcategoryPlacement.Resolve(subcategory, name, categories, normalizations);
@@ -591,8 +502,6 @@ public sealed class ItemImporter
             var judged = Judge(name, row, description, brands, takenCodes, seenCodes, duplicates, issues);
             if (!placement.Certain)
             {
-                // Importable, but the destination came from a rule rather than from the configuration
-                // matching the file: the user sees the rule and can object before anything is written.
                 judged = judged with
                 {
                     Status = judged.Status == Red ? Red : Yellow,
@@ -613,7 +522,6 @@ public sealed class ItemImporter
         var reasons = new List<string>();
         var status = Green;
 
-        // Red wins over yellow, and yellow over green: one blocking problem is enough.
         void Flag(string reason, string level = Yellow)
         {
             reasons.Add(reason);
@@ -654,8 +562,6 @@ public sealed class ItemImporter
         }
         else if (!brands.ContainsKey(ImportSourceReader.Clean(brand)))
         {
-            // Red, not yellow: the import would otherwise store a brand the catalogue does not
-            // know, an item the attribute validation refuses to save again. It stays out.
             Flag(brand.Any(char.IsDigit)
                 ? $"La marca «{brand}» parece una referencia mal puesta, no una marca."
                 : $"La marca «{brand}» no está en el catálogo de Brand.", Red);
@@ -685,12 +591,6 @@ public sealed class ItemImporter
 
     private async Task<IReadOnlyDictionary<string, string>> KnownBrandsAsync(int organizationId, CancellationToken cancellationToken)
     {
-        // One brand catalogue, the same rows the item validator accepts: every active constant of
-        // the Brand group in this organization, whether it hangs from the seed root or from the
-        // Brand attribute the interface creates values under. The group's root itself is not a
-        // value — it is the shelf the values sit on, and it is the one row whose code names the
-        // group. Keys are the code and the label, both normalized the way Clean normalizes file
-        // values, and both resolve to the code stored data carries.
         var rows = await _context.Constants.ForOrganization(organizationId).AsNoTracking()
             .Where(row => row.IsActive && row.Group == "Brand")
             .Select(row => new { row.Code, row.Label })
@@ -705,10 +605,6 @@ public sealed class ItemImporter
         return map;
     }
 
-    /// <summary>
-    /// Every code already in the inventory, archived rows included: a code identifies a physical
-    /// element, so a deleted one still owns its code.
-    /// </summary>
     private async Task<HashSet<string>> ExistingCodesAsync(int organizationId, CancellationToken cancellationToken)
     {
         var rows = await _context.Items.ForOrganization(organizationId)
@@ -725,7 +621,6 @@ public sealed class ItemImporter
         return codes;
     }
 
-    /// <summary>Reads the code out of an item's attribute bag, tolerating anything that is not JSON.</summary>
     public static string? ReadCode(string? attributes)
     {
         if (string.IsNullOrWhiteSpace(attributes)) return null;

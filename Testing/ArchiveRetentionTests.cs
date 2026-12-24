@@ -9,10 +9,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Testing;
 
-/// <summary>
-/// The archive is a ledger that only grows: these tests pin the two things that keep it usable — a
-/// page does not count the whole table, and an explicit, configured purge can drop what has expired.
-/// </summary>
 [NonParallelizable]
 [TestFixture]
 public sealed class ArchiveRetentionTests : ApiTestBase
@@ -34,7 +30,6 @@ public sealed class ArchiveRetentionTests : ApiTestBase
             Assert.That(first.GetProperty("hasMore").GetBoolean(), Is.True);
 
             Assert.That(second.GetProperty("items").GetArrayLength(), Is.EqualTo(1));
-            // The serializer drops a null property, so "absent" is the wire form of "not counted here".
             Assert.That(second.TryGetProperty("total", out var laterTotal), Is.False,
                 "a later page does not count the table again");
             Assert.That(laterTotal.ValueKind, Is.EqualTo(JsonValueKind.Undefined));
@@ -92,8 +87,6 @@ public sealed class ArchiveRetentionTests : ApiTestBase
     [Test]
     public async Task TheSweeperPurgesWhatTheEndpointWould()
     {
-        // The endpoint only runs when somebody calls it, which makes a retention policy a document.
-        // The sweeper is the clock: same rule, same audit row, no request.
         await AddArchiveRow("swept-away", DateTime.UtcNow.AddDays(-45));
         await AddArchiveRow("swept-past", DateTime.UtcNow.AddDays(-1));
 
@@ -154,7 +147,6 @@ public sealed class ArchiveRetentionTests : ApiTestBase
         return await response.Content.ReadFromJsonAsync<JsonElement>(Json);
     }
 
-    /// <summary>Writes a ledger row straight to the database: the API only archives by deleting an item.</summary>
     private async Task AddArchiveRow(string label, DateTime deletedAtUtc)
     {
         using var scope = PersonaScope();

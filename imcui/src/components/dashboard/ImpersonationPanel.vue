@@ -86,12 +86,10 @@ const starting = ref(false);
 const stopping = ref(false);
 const errorMessage = ref<string | null>(null);
 
-/** Offered in hierarchy order, highest first: exactly what the API accepts from this caller. */
 const roleOptions = computed(() =>
   auth.impersonatable.map((role) => ({ label: role, value: role })),
 );
 
-/** The hierarchy in one line: "puedes entrar como admin, operador o lector". */
 const caption = computed(() => {
   const roles = auth.impersonatable;
   if (roles.length === 0) return 'No hay ningún rol por debajo del tuyo.';
@@ -107,7 +105,6 @@ async function start(): Promise<void> {
   starting.value = true;
   try {
     const entered = await auth.impersonate(role);
-    // The store keeps the API's own message when it refuses (400/403): show that, not a guess.
     if (!entered) errorMessage.value = auth.error ?? 'No se pudo iniciar la suplantación.';
     else selectedRole.value = null;
   } finally {
@@ -115,10 +112,6 @@ async function start(): Promise<void> {
   }
 }
 
-/**
- * Leaving is a round-trip — the API writes the `ImpersonateEnd` audit row — so the picker is only
- * reset once the store has actually swapped the token back.
- */
 async function stop(): Promise<void> {
   if (stopping.value) return;
   stopping.value = true;

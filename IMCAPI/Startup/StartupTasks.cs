@@ -14,7 +14,6 @@ public static class StartupTasks
             var context = serviceScope.ServiceProvider.GetService<ApplicationContext>();
             context?.Database.Migrate();
 
-            // The database is not in source control: build the configuration tree on first run.
             if (context is not null)
             {
                 DatabaseSeeder.SeedConfiguration(context, app.Environment.ContentRootPath);
@@ -25,11 +24,9 @@ public static class StartupTasks
 
                 var tenant = serviceScope.ServiceProvider.GetRequiredService<TenantScope>();
                 tenant.SelectSystemTenant(OrganizationConfiguration.DefaultTenantId);
-                // Older rows carry the whole image; move it to disk once.
                 var storage = serviceScope.ServiceProvider.GetRequiredService<AttachmentStorage>();
                 DatabaseSeeder.BackfillAttachmentsAsync(context, storage).GetAwaiter().GetResult();
 
-                // Attribute definitions predate typed values; backfill each organization's copy.
                 foreach (var organizationId in context.Constants.AcrossOrganizations()
                     .Where(row => row.Group == "Organization" && row.IsActive).Select(row => row.Id).ToArray())
                 {

@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { mount, type VueWrapper } from '@vue/test-utils';
 import AttachmentEditor from './AttachmentEditor.vue';
 
-/** The row shape the editor works with; kept local so the spec does not depend on SFC type exports. */
 interface AttachmentRow {
   id: number;
   itemId: number;
@@ -39,7 +38,6 @@ const QBtn = defineComponent({
   },
   emits: ['click'],
   render() {
-    // Attributes such as aria-label stay on $attrs (they are not camelCased props): forward them.
     return h('button', {
       'data-icon': this.icon,
       'aria-label': this.ariaLabel,
@@ -72,7 +70,6 @@ const QIcon = defineComponent({
   },
 });
 
-/** The dialog is exercised by its own spec; here only the props the editor hands it matter. */
 const FilePreviewDialog = defineComponent({
   name: 'FilePreviewDialog',
   props: {
@@ -190,7 +187,6 @@ describe('AttachmentEditor', () => {
       .findAllComponents({ name: 'QBtn' })
       .find((b) => b.props('label') === 'Abrir');
     expect(open).toBeTruthy();
-    // A link would be opened by the browser without the bearer token: the route answers 401.
     expect(open!.props('href')).toBeUndefined();
 
     await open!.trigger('click');
@@ -213,7 +209,6 @@ describe('AttachmentEditor', () => {
 
     await file.vm.$emit('update:modelValue', picked);
 
-    // fileToBase64 is asynchronous; the row gets the name first.
     expect(currentRows(wrapper)[0]!.fileName).toBe('note.txt');
   });
 });

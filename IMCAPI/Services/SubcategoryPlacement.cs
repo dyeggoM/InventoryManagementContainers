@@ -4,21 +4,13 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IMCAPI.Services;
 
-/// <summary>Loads configured categories and decides where each imported row belongs.</summary>
 public sealed class SubcategoryPlacement
 {
-    /// <summary>
-    /// The subcategory spellings the source file uses for the same thing. Kept small and explicit:
-    /// a guess that silently merges two real categories costs more than a yellow row that says why.
-    /// </summary>
     private static readonly Dictionary<string, string> SubcategoryAliases = new(StringComparer.OrdinalIgnoreCase)
     {
         ["GTAR COMBO"] = "GTR COMBO",
         ["GTR-COMBO"] = "GTR COMBO",
-        // The file writes TECALDO for TECLADO, and the configuration's label is the full one: an alias
-        // that points at a name Constants does not have resolves to nothing and lands in Other.
         ["TECALDO SENCILLA"] = "BASE TECLADO SENCILLA",
-        // The workshop calls the same stand BASE DE BRAZO or BASE TIPO BOOM.
         ["BASE DE BRAZO"] = "BASE TIPO BOOM",
         ["MICROFONOS"] = "MICROFONO",
     };
@@ -27,16 +19,13 @@ public sealed class SubcategoryPlacement
 
     public SubcategoryPlacement(ApplicationContext context) => _context = context;
 
-    /// <summary>Where a row would land: the category, the group under it, and why it landed there.</summary>
     internal sealed record Placement(string Category, string Group, string? Note, bool Certain,
         Suggestion? Suggestion = null);
 
     internal sealed record Suggestion(string Label, string Category, int Percent);
 
-    /// <summary>A configuration subcategory, with the category that owns it.</summary>
     internal sealed record CategoryValue(string Category, string Label, string Normalized);
 
-    /// <summary>The configuration as the importer needs it: what exists, and where an orphan goes.</summary>
     internal sealed record CategoryMap(IReadOnlyDictionary<string, CategoryValue> Subs,
         IReadOnlyDictionary<string, string> CategoryByLabel, string Fallback);
 
@@ -47,17 +36,6 @@ public sealed class SubcategoryPlacement
         return Regex.Replace(trimmed, @"\s+", " ").ToUpperInvariant();
     }
 
-    /// <summary>
-    /// The key two names are compared by: case, spacing and punctuation do not distinguish them here,
-    /// so `GTR-COMBO` and `GTR COMBO` are the same subcategory and `BASE  TECLADO` is `BASE TECLADO`.
-    /// The label itself is never rewritten — only what the comparison looks at.
-    /// </summary>
-    /// <summary>
-    /// The letters that carry a diacritic in the names this workshop writes. The API runs with
-    /// `InvariantGlobalization`, where `string.Normalize` cannot fold anything — measured: the same
-    /// method folds in the test project and silently returns its input here — so the fold is a table,
-    /// not a runtime call. Add a pair when a name needs one.
-    /// </summary>
     private static readonly Dictionary<char, char> Diacritics = new()
     {
         ['Á'] = 'A', ['À'] = 'A', ['Ä'] = 'A', ['Â'] = 'A',
@@ -68,11 +46,6 @@ public sealed class SubcategoryPlacement
         ['Ñ'] = 'N', ['Ç'] = 'C', ['Ý'] = 'Y',
     };
 
-    /// <summary>
-    /// The key two names are compared by: case, spacing, punctuation and accents do not distinguish
-    /// them here, so `GTR-COMBO` and `GTR COMBO` are the same subcategory, and so are `SILLA BATERÍA`
-    /// and `SILLA BATERIA`. The label itself is never rewritten — only what the comparison looks at.
-    /// </summary>
     private static string MatchKey(string? value)
     {
         var folded = Clean(value);
@@ -84,15 +57,6 @@ public sealed class SubcategoryPlacement
             @"\s+", " ").Trim();
     }
 
-    /// <summary>
-    /// Reads the configuration so the importer can put a row where the application would have put it:
-    /// the categories (`Group = Category`) and, under each one, the subcategories the workshop
-    /// actually uses. A subcategory belongs to the category its <c>ParentId</c> names — the seed
-    /// hangs every value from its category constant — with the row's <c>Group</c> spelling the
-    /// category's name as a fallback, because older rows may carry the parent link in that column
-    /// only. `Other` catches what the file has and the configuration does not; it is found by
-    /// code, so translating its label cannot lose the fallback.
-    /// </summary>
     internal async Task<CategoryMap> LoadAsync(int organizationId, CancellationToken cancellationToken)
     {
         var rows = await _context.Constants.ForOrganization(organizationId).AsNoTracking()
@@ -106,8 +70,6 @@ public sealed class SubcategoryPlacement
             .ToList();
         var categoryById = categories.ToDictionary(row => row.Id);
 
-        // The file may name the category by its label ("Estuches") or by its code ("Cases" — the
-        // spelling historical sheets use): both keys resolve to the label the tree carries.
         var byLabel = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var row in categories)
         {
@@ -115,10 +77,6 @@ public sealed class SubcategoryPlacement
             if (!string.IsNullOrWhiteSpace(row.Code)) byLabel.TryAdd(MatchKey(row.Code), row.Label);
         }
 
-        // A subcategory row belongs to the category it hangs from (or, failing that, the category
-        // its Group names). The Category rows themselves are not values: they are the level above.
-        // The same subcategory is reachable by its label and by its code, since the file may spell
-        // either.
         var subs = new Dictionary<string, CategoryValue>(StringComparer.Ordinal);
         foreach (var row in rows.Where(row => !string.Equals(row.Group, "Category", StringComparison.OrdinalIgnoreCase)))
         {
@@ -136,8 +94,6 @@ public sealed class SubcategoryPlacement
             }
         }
 
-        // The catch-all is named like its configuration row: the label the tree carries, found by
-        // code so translating it cannot lose the fallback.
         var fallback = categories.Where(row => row.Code == "Other").Select(row => row.Label).FirstOrDefault()
             ?? categories.Select(row => row.Label).FirstOrDefault(label => MatchKey(label) == "OTHER")
             ?? categories.Select(row => row.Label).FirstOrDefault()
@@ -146,19 +102,12 @@ public sealed class SubcategoryPlacement
         return new CategoryMap(subs, byLabel, fallback);
     }
 
-    /// <summary>
-    /// Decides where a row goes, in the order the evidence deserves: the configuration spells it that
-    /// way, then the known misspellings, then the value is itself a category, then the file wrote a
-    /// shortened or extended form of a name the configuration has. Similarity places what remains
-    /// under the proposed configured name, flagged for review rather than marked certain.
-    /// </summary>
     internal static Placement Resolve(string? subcategory, string sheet, CategoryMap map,
         SortedSet<string> normalizations)
     {
         var input = MatchKey(subcategory);
         if (input.Length == 0)
         {
-            // No subcategory in the row: the sheet it came from is the best hint the file gives.
             return new Placement(map.Fallback, Clean(sheet), $"La fila no trae subcategoría: se agrupa por su hoja «{Clean(sheet)}».", false);
         }
 
@@ -174,11 +123,6 @@ public sealed class SubcategoryPlacement
         if (map.CategoryByLabel.TryGetValue(input, out var asCategory))
             return new Placement(asCategory, asCategory, $"«{Clean(subcategory)}» es una categoría: el elemento cuelga directamente de ella.", false);
 
-        // The file writes a name the configuration has in a shorter or longer form: "CONGA DOBLE"
-        // for BASE CONGA DOBLE, "MESA" for MESA PERCUSION, "MICROFONO" for MICROFONOS, "UPS 750 AMP"
-        // for UPS. Whole words only, and the order is the confidence: a name the file *completes*
-        // first, then the singular/plural of the same word, then a name the file *truncates* — so
-        // "CONGA DOBLE" is not read as the shorter "CONGA".
         var completes = new List<CategoryValue>();
         var plurals = new List<CategoryValue>();
         var truncates = new List<CategoryValue>();
@@ -196,8 +140,6 @@ public sealed class SubcategoryPlacement
         if (pool.Count > 0 && pool.Select(candidate => candidate.Category).Distinct(StringComparer.Ordinal).Count() == 1)
         {
             var category = pool[0].Category;
-            // The shortest name that still contains the row is the one the file meant; when two are
-            // equally short there is no way to tell, so the group keeps the file's own words.
             var words = pool.Min(candidate => candidate.Normalized.Split(' ').Length);
             var best = pool.Where(candidate => candidate.Normalized.Split(' ').Length == words).ToList();
             if (best.Count == 1)
@@ -210,7 +152,6 @@ public sealed class SubcategoryPlacement
                 $"«{Clean(subcategory)}» encaja con varias subcategorías de «{category}»: se agrupa con su propio nombre.", false);
         }
 
-        // A whole-word rung found incompatible categories: similarity must not break that tie.
         var suggestion = pool.Count == 0 ? SimilaritySuggestion(input, map) : null;
         if (suggestion is not null)
             return new Placement(suggestion.Category, suggestion.Label,
@@ -246,10 +187,6 @@ public sealed class SubcategoryPlacement
 
     private static bool WordGuard(string input, string candidate)
     {
-        // A one-token typo has no intact word to anchor to (TRIGER / TRIGGER). Four
-        // initial letters distinguish it from coincidental similarities (CASE / CRASH,
-        // BODEGA / BODYPACK). For compounds, a shared first word alone can still confuse a
-        // brand with a type (GUITARRA FENDER / GUITARRA ELECTRICA): anchor the next word too.
         var inputWords = input.Split(' ');
         var candidateWords = candidate.Split(' ');
         if (inputWords.Length == 1 && candidateWords.Length == 1)

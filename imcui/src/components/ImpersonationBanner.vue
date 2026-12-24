@@ -1,5 +1,4 @@
 <template>
-  <!-- Permanent: it stays while the impersonation lasts, on every page, whatever is scrolled. -->
   <div v-if="auth.isImpersonating" class="impersonation-banner" role="status" aria-live="polite">
     <q-icon name="switch_account" size="20px" />
     <span class="impersonation-banner__text">{{ auth.impersonationNotice }}</span>
@@ -26,10 +25,6 @@ import { useAuthStore } from '../stores/auth-store';
 const auth = useAuthStore();
 const stopping = ref(false);
 
-/**
- * The API writes the `ImpersonateEnd` audit row, so this is a round-trip: the button stays busy
- * until the store has swapped the token back (or fallen back when the call could not be made).
- */
 async function stop(): Promise<void> {
   if (stopping.value) return;
   stopping.value = true;

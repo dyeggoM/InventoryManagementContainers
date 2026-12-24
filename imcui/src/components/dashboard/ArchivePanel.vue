@@ -26,7 +26,6 @@
       <div :class="$q.screen.lt.sm ? 'full-width' : 'col-12 col-sm-6 col-md-2'">
         <q-input v-model="filters.to" dense outlined label="Hasta" type="date" clearable />
       </div>
-      <!-- The buttons take a row of their own on a phone instead of squeezing into the last column. -->
       <div
         class="filter-actions row items-center"
         :class="
@@ -118,9 +117,6 @@
       </template>
     </q-table>
 
-    <!-- Below `sm`: the six columns become one card, with Restaurar inside thumb reach.
-         `full-width` is load-bearing: a flex item of a column would take its min-content width, and
-         one long label pushes the Restaurar button off the right of the screen. -->
     <div v-else class="archive-cards column q-gutter-sm">
       <q-card
         v-for="entry in rows"
@@ -207,7 +203,6 @@
       />
     </div>
 
-    <!-- Restoring is the reverse of a deletion: ask first, and say exactly what comes back. -->
     <q-dialog v-model="showConfirm" persistent>
       <q-card class="confirm-card q-pa-md">
         <div class="text-subtitle1 q-mb-sm">Restaurar registro</div>
@@ -241,10 +236,7 @@ import { useFeedback } from '../../composables/useFeedback';
 const feedback = useFeedback();
 
 const rows = ref<ArchiveEntry[]>([]);
-// The API answers `total` on the first page; a later page may leave it out, so an unknown total is
-// null rather than 0 — the pager keeps what it was told and never claims "page 3 of 1".
 const total = ref<number | null>(null);
-/** The server's own answer to "is there another page", which needs no total. */
 const hasMore = ref<boolean | null>(null);
 const page = ref(1);
 const pageSize = ref(25);
@@ -273,14 +265,11 @@ const columns = [
   { name: 'actions', label: '', field: 'archiveId', align: 'right' as const },
 ];
 
-/** The API reports the total, so the last page is arithmetic and not "is this page full". */
 const pageCount = computed(() =>
   total.value === null ? null : Math.max(1, Math.ceil(total.value / pageSize.value)),
 );
 
-/** Without a total the only honest signal is a full page: `pageCount` is unknown, not one. */
 const canGoNext = computed(() => {
-  // The server knows whether another page exists; a full page is only a guess at it.
   if (hasMore.value !== null) return hasMore.value;
   return pageCount.value === null
     ? rows.value.length >= pageSize.value
@@ -300,7 +289,6 @@ async function load(): Promise<void> {
       pageSize: pageSize.value,
     });
     rows.value = result.items;
-    // A later page may answer without a total: keep the one the first page gave instead of zeroing it.
     if (typeof result.total === 'number' && Number.isFinite(result.total)) {
       total.value = result.total;
     }
@@ -359,7 +347,6 @@ async function confirmRestore(): Promise<void> {
     showConfirm.value = false;
     pending.value = null;
     feedback.success(`«${entry.label}» volvió al inventario.`);
-    // The archive now holds a restored snapshot: ask the API instead of patching the row by hand.
     await load();
   } catch (error) {
     showConfirm.value = false;

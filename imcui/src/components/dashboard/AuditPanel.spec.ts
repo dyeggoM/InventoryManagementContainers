@@ -5,8 +5,6 @@ import AuditPanel from './AuditPanel.vue';
 import type { AuditEntry } from '@services/audit';
 import { asText, formatTimestamp } from '@services/utilities';
 
-// The panel's job is the query it sends and the reader it opens, so the service is replaced and the
-// calls are asserted directly. `formatAuditPayload` stays real: the dialog shows what it produces.
 const mocks = vi.hoisted(() => ({ search: vi.fn() }));
 
 vi.mock('@services/audit', async (importOriginal) => {
@@ -61,7 +59,6 @@ const QBtn = defineComponent({
 
 type Column = { name: string; field: string };
 
-/** One row of the stub table, as a component so the test can address its cells. */
 const QTableRow = defineComponent({
   name: 'QTableRow',
   props: { row: { type: Object as PropType<Record<string, unknown>>, required: true } },
@@ -169,7 +166,6 @@ async function mountPanel(mobile = false): Promise<VueWrapper> {
   const wrapper = mount(AuditPanel, {
     global: {
       stubs,
-      // `$q` is a Quasar plugin global property, injected the way every spec provides one.
       mocks: { $q: { screen: { lt: { sm: mobile } } } },
     },
   });
@@ -207,20 +203,16 @@ describe('AuditPanel', () => {
 
     const wrapper = await mountPanel(true);
 
-    // Five columns do not fit a phone: the row becomes a card and the table is not rendered.
     expect(wrapper.find('.q-table-stub').exists()).toBe(false);
 
     const card = wrapper.find('.audit-card');
     expect(card.exists()).toBe(true);
-    // The card list is a flex column: without `full-width` the card takes its min-content width and
-    // one long entity id takes the row — and the eye icon — off the right of a 390px screen.
     expect(card.classes()).toContain('full-width');
     expect(card.text()).toContain('Update · Item');
     expect(card.text()).toContain('#7');
     expect(card.text()).toContain('root@imc.test');
     expect(card.text()).toContain(formatTimestamp('2026-11-10T12:30:00Z'));
 
-    // The card itself is the tap target of the before/after viewer.
     await card.trigger('click');
     await flushPromises();
 
@@ -267,7 +259,6 @@ describe('AuditPanel', () => {
     await nextPageButton(wrapper).trigger('click');
     await flushPromises();
 
-    // A null total must not erase the count the first page reported.
     expect(wrapper.text()).toContain('60 registro(s) · página 2');
   });
 });

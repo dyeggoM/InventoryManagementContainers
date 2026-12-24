@@ -30,7 +30,6 @@ describe('attributeMatch', () => {
   });
 
   it('matches the label the screen shows, and still reports the code', () => {
-    // «precio» is what the person reads; `BuyPrice` is what the item stores.
     const labelOf = (code: string) =>
       ({ Brand: 'Marca', BuyPrice: 'Precio de compra', Serial: 'Número de serie' })[code] ?? code;
 
@@ -93,8 +92,8 @@ describe('filterTree', () => {
 describe('countMatches', () => {
   it('counts records that matched, not the parents kept for context', () => {
     expect(countMatches(filterTree([kit], 'kick'))).toBe(1);
-    expect(countMatches(filterTree([kit], 'buy price'))).toBe(2); // the kit and its kick both have it
-    expect(countMatches(filterTree([kit], 'brand'))).toBe(1); // only the kit has it
+    expect(countMatches(filterTree([kit], 'buy price'))).toBe(2);
+    expect(countMatches(filterTree([kit], 'brand'))).toBe(1);
     expect(countMatches(filterTree([kit], 'sn-0042'))).toBe(2);
   });
 });

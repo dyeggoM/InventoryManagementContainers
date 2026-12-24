@@ -62,8 +62,6 @@ public sealed class AuditSaveChangesInterceptor(IHttpContextAccessor accessor) :
         var tenantId = ((ApplicationContext)context).CurrentTenantId;
         foreach (var entry in entries.Where(entry => entry.State == EntityState.Added))
         {
-            // AuditLogs (identity events) and shared vocabulary Constants may legitimately use tenant 0.
-            // Every other scoped write requires an HTTP organization or SelectSystemTenant on the scope.
             if (entry.Entity is Base scoped && !(scoped is Constants constant && TenantScope.IsShared(constant))
                 || entry.Entity is ItemArchive or ImpersonationSession)
             {
@@ -72,8 +70,6 @@ public sealed class AuditSaveChangesInterceptor(IHttpContextAccessor accessor) :
                 if (entry.Entity is ImpersonationSession session) session.TenantId = tenantId;
             }
         }
-        // The impersonation session is bookkeeping for the audit trail, not a business change: its
-        // Start/End rows already record what happened, so its own Update would be noise.
         var changed = entries.Where(entry => entry.Entity is not AuditLog and not ImpersonationSession
             && entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted).ToList();
         if (changed.Count == 0) return;
@@ -84,7 +80,6 @@ public sealed class AuditSaveChangesInterceptor(IHttpContextAccessor accessor) :
             if (owns) transaction = async
                 ? await context.Database.BeginTransactionAsync(ct)
                 : context.Database.BeginTransaction();
-            // Register before inspecting entries: a guard may throw before a Change is built.
             var changes = new List<Change>(changed.Count);
             _pending.Add(context, new Pending(changes, transaction, owns));
             var http = accessor.HttpContext;
@@ -98,8 +93,6 @@ public sealed class AuditSaveChangesInterceptor(IHttpContextAccessor accessor) :
                 ? principal?.FindFirst(ClaimTypes.Email)?.Value ?? principal?.Identity?.Name
                 : principal?.FindFirst("act_email")?.Value;
             var imp = (string?)null;
-            // Which borrow the write happened under. The actor is already in `act`; this names the
-            // session, so a row written during an impersonation can be paired with Start/End.
             var impSid = impersonated is null ? null : principal?.FindFirst("imp_sid")?.Value;
             foreach (var entry in changed)
             {
@@ -327,9 +320,6 @@ public sealed class AuditLogWriter(ApplicationContext context, IHttpContextAcces
                 ? principal?.FindFirst(ClaimTypes.Email)?.Value ?? principal?.Identity?.Name
                 : principal?.FindFirst("act_email")?.Value),
             ImpersonatedUserId = impersonatedUserId,
-            // When the row is written from inside a borrow, name it: a superadmin auditing later can
-            // pair the row with the ImpersonateStart/End that framed it. Start/End pass it explicitly:
-            // they are written from outside the borrow (the actor's own token, or the token being closed).
             ImpersonationSessionId = impersonationSessionId ?? http?.User.FindFirst("imp_sid")?.Value,
             Action = action, Entity = entity, EntityId = entityId,
             BeforeJson = beforeJson, AfterJson = afterJson,

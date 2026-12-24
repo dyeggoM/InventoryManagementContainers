@@ -15,10 +15,6 @@ import type {
   ImportSuggestion,
 } from '@services/import';
 
-// The panel talks to the API and to Quasar's notifications; both are replaced, so the spec sees the
-// payload that would go out and the copy the user reads, not a network or a toast queue. The
-// attribute catalogue is Configuration's, and the dialog reads it on mount: it is stubbed too, with
-// the labels the real database defines, so the form under test is the one the app builds.
 const mocks = vi.hoisted(() => ({
   preview: vi.fn(),
   run: vi.fn(),
@@ -31,14 +27,11 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('@services/import', async (importOriginal) => {
-  // The pure helpers (`subcategoryFromRaw`) stay real: only the two calls go to the mock.
   const actual = await importOriginal<typeof ImportServiceModule>();
   return { ...actual, importService: { preview: mocks.preview, run: mocks.run } };
 });
 
 vi.mock('@services/constants', async (importOriginal) => {
-  // `codeOf`/`entryOf` stay real: they are the rule that reads a code out of a constant, and
-  // mocking them would test the mock instead of the panel.
   const actual = await importOriginal<typeof ConstantsModule>();
   return {
     ...actual,
@@ -199,8 +192,6 @@ const QSelect = defineComponent({
             h('li', { class: 'q-select-stub__option' }, optionLabel(option)),
           ),
         ),
-        // Quasar shows `no-option` only when nothing matches, and the attribute rows fill it with
-        // their own items: rendering it always would mount controls this spec does not stub.
         props.options.length === 0 ? (slots['no-option']?.({ inputValue: '' }) ?? null) : null,
       ]);
   },
@@ -238,7 +229,6 @@ const QIcon = defineComponent({
   },
 });
 
-/** Renders its content only while open, which is what "the dialog is closed" has to mean here. */
 const QDialog = defineComponent({
   name: 'QDialog',
   props: {
@@ -258,7 +248,6 @@ const QDialog = defineComponent({
   },
 });
 
-/** Options are objects carrying a `label` or plain strings, which is what both callers pass. */
 function optionLabel(option: unknown): string {
   if (typeof option === 'string') return option;
   if (option && typeof option === 'object' && 'label' in option) {
@@ -282,7 +271,6 @@ const stubs = {
   QCard: passthrough('QCard'),
   QCardSection: passthrough('QCardSection'),
   QCardActions: passthrough('QCardActions'),
-  // The attribute editor's rows carry these; the panel only hosts it.
   QItem: passthrough('QItem'),
   QItemSection: passthrough('QItemSection'),
   QSpinner: defineComponent({ name: 'QSpinner', render: () => h('span', { class: 'q-spinner' }) }),
@@ -295,10 +283,6 @@ const stubs = {
   }),
 };
 
-/**
- * One sheet, one group, four rows: a green one, two yellows (one of them without a code) and a red
- * one. Every nullable field is null where the API would have omitted it.
- */
 function previewFixture(): ImportPreview {
   return {
     sheets: [
@@ -400,10 +384,6 @@ function previewFixture(): ImportPreview {
   };
 }
 
-/**
- * The same tree, with the group the API placed by a rule: it carries the line that says why, and
- * every other field stays exactly as in the fixture above.
- */
 function previewWithNote(note: string): ImportPreview {
   const preview = previewFixture();
   const group = preview.sheets[0]!.groups[0]!;
@@ -418,10 +398,6 @@ function previewWithNote(note: string): ImportPreview {
   };
 }
 
-/**
- * The group the API placed by similarity: the note explains where it went and the suggestion says
- * how close the match was. The group's own name is the proposed label — that is the real contract.
- */
 function previewWithSuggestion(note: string, suggestion: ImportSuggestion): ImportPreview {
   const preview = previewWithNote(note);
   const group = preview.sheets[0]!.groups[0]!;
@@ -446,11 +422,6 @@ function outcomeFixture(overrides: Partial<ImportOutcome> = {}): ImportOutcome {
   };
 }
 
-/**
- * The answer a corrected red row comes back as: the row the message fixed is green, in its group,
- * and it still carries the file's row for the editor's top half. The server decides the colour, so
- * the panel only has to render this.
- */
 function correctedPreview(label = 'CONGA LP GALAXY 11 3/4'): ImportPreview {
   const preview = previewFixture();
   const sheet = preview.sheets[0]!;
@@ -486,9 +457,7 @@ async function mountPanel(mobile = false): Promise<VueWrapper> {
   const wrapper = mount(ImportPanel, {
     global: {
       stubs,
-      // The panel reads who is signed in: adding a value to Configuration is an admin's write.
       plugins: [createPinia()],
-      // `$q` is a Quasar plugin global property, injected the way every spec provides one.
       mocks: { $q: { screen: { lt: { sm: mobile } } } },
     },
   });
@@ -520,7 +489,6 @@ function chip(wrapper: VueWrapper, label: string) {
   return found;
 }
 
-/** One field of the editor, found by the label the user reads above it. */
 function input(wrapper: VueWrapper, label: string) {
   const found = wrapper
     .findAllComponents({ name: 'QInput' })
@@ -533,7 +501,6 @@ function itemRows(wrapper: VueWrapper) {
   return wrapper.findAll('.import-item');
 }
 
-/** A select by its label, the way the dialog words it. */
 function select(wrapper: VueWrapper, label: string) {
   const found = wrapper
     .findAllComponents({ name: 'QSelect' })
@@ -542,30 +509,25 @@ function select(wrapper: VueWrapper, label: string) {
   return found;
 }
 
-/** The attribute rows the dialog is editing: the shared editor's model, not a copy of the DOM. */
 function attributeRows(wrapper: VueWrapper): Attributes[] {
   return (wrapper.findComponent(AttributeEditor).props() as { modelValue: Attributes[] })
     .modelValue;
 }
 
-/** One attribute row's value, by the code the item stores. */
 function attributeRow(rows: Attributes[], code: string): string | undefined {
   return rows.find((row) => row.code === code)?.value;
 }
 
-/** Replaces the attribute rows the way the editor does: it emits the model it was given. */
 async function setAttributeRows(wrapper: VueWrapper, rows: Attributes[]): Promise<void> {
   wrapper.findComponent(AttributeEditor).vm.$emit('update:modelValue', rows);
   await flushPromises();
 }
 
-/** Types one attribute's value, leaving the rest of the rows as they were. */
 async function setAttribute(wrapper: VueWrapper, code: string, value: string): Promise<void> {
   const rows = attributeRows(wrapper).map((row) => (row.code === code ? { ...row, value } : row));
   await setAttributeRows(wrapper, rows);
 }
 
-/** Picks the file the way the QFile stub would, then presses Analizar and waits for the tree. */
 async function analyse(wrapper: VueWrapper, file = new File(['x'.repeat(12800)], 'stock.xlsx')) {
   wrapper.findComponent({ name: 'QFile' }).vm.$emit('update:modelValue', file);
   await flushPromises();
@@ -574,12 +536,6 @@ async function analyse(wrapper: VueWrapper, file = new File(['x'.repeat(12800)],
   return file;
 }
 
-/**
- * Configuration's attributes, as the real database defines them: `Brand` and `Notes` are configured,
- * `Description` is the one the name field carries, and `Code`, `Reference`, `Serial` and `Dimensions`
- * come from the importer alone. That mix is the interesting case — a form built only from the
- * catalogue would have no field for the code the file writes.
- */
 function catalogueFixture(): void {
   mocks.getByGroup.mockResolvedValue([
     { id: 701, label: 'Brand', sortOrder: 0, dataType: 'Text' },
@@ -670,7 +626,6 @@ describe('ImportPanel — the tree', () => {
     expect(sheet.find('.count-green').text()).toBe('1');
     expect(sheet.find('.count-yellow').text()).toBe('2');
     expect(sheet.find('.count-red').text()).toBe('1');
-    // Any red in what is shown makes the level red, the API's own rule.
     expect(sheet.find('.status-marker').text()).toBe('rojo');
     expect(sheet.find('.status-marker').attributes('data-color')).toBe('negative');
     expect(sheet.text()).toContain('2 títulos de sección');
@@ -691,14 +646,12 @@ describe('ImportPanel — the tree', () => {
     await analyse(wrapper);
 
     const group = wrapper.find('.import-group');
-    // It belongs to the header, not to a row: the explanation is about the group.
     expect(group.find('.group-row + .group-note').exists()).toBe(true);
     const line = group.find('.group-note');
     expect(line.text()).toBe(note);
     expect(line.classes()).toContain('text-caption');
     expect(itemRows(wrapper)).toHaveLength(4);
 
-    // The filters narrow the rows, not the explanation: one visible row still carries it.
     wrapper.findComponent({ name: 'QInput' }).vm.$emit('update:modelValue', 'soporte');
     await flushPromises();
     expect(itemRows(wrapper)).toHaveLength(1);
@@ -836,23 +789,17 @@ describe('ImportPanel — the similarity suggestion', () => {
     const row = group.find('.group-row');
     const chipEl = row.find('.suggestion-chip');
 
-    // The chip is in the header, next to the group name, and it says *sugerencia*: nothing was
-    // renamed, the rows are already under that name.
     expect(chipEl.exists()).toBe(true);
     expect(chipEl.text()).toBe('Sugerencia · 94%');
     expect(row.find('.group-name').text()).toBe('BASE TIPO BOOM');
-    // The explanation is still there — the chip flags, the note explains.
     expect(group.find('.group-note').text()).toBe(note);
-    // A red group keeps both signals: the red count and the proposal, neither behind the other.
     expect(row.find('.count-red').text()).toBe('1');
     expect(row.find('.status-marker').text()).toBe('rojo');
     expect(row.find('.status-marker').attributes('data-color')).toBe('negative');
-    // At desktop width the header stays on one line.
     expect(row.classes()).not.toContain('group-row--wrap');
   });
 
   it('renders no chip and no empty container for the groups that carry no proposal', async () => {
-    // The common case, and the one that matters: only one of the two groups has a suggestion.
     const preview = previewWithSuggestion(note, {
       label: 'CONGA',
       category: 'Percusion',
@@ -866,7 +813,6 @@ describe('ImportPanel — the similarity suggestion', () => {
           ...preview.sheets[0]!,
           groups: [
             withSuggestion,
-            // Placed by its own name: no note, no suggestion, no chip.
             {
               ...withSuggestion,
               name: 'BASE TIPO BOOM II',
@@ -884,11 +830,9 @@ describe('ImportPanel — the similarity suggestion', () => {
     expect(wrapper.findAll('.suggestion-chip')).toHaveLength(1);
     const groups = wrapper.findAll('.import-group');
     expect(groups[0]!.find('.suggestion-chip').exists()).toBe(true);
-    // No chip *and* no placeholder left behind: the second header holds only what it had before.
     expect(groups[1]!.find('.suggestion-chip').exists()).toBe(false);
     expect(groups[1]!.find('.group-note').exists()).toBe(false);
     expect(groups[1]!.find('.group-row').text()).not.toContain('Sugerencia');
-    // Four children: icon, name, badge, counts. No chip, and no empty slot where one would be.
     expect(groups[1]!.findAll('.group-row > *')).toHaveLength(4);
     expect(groups[1]!.find('.group-name').text()).toBe('BASE TIPO BOOM II');
   });
@@ -902,8 +846,6 @@ describe('ImportPanel — the similarity suggestion', () => {
     await analyse(wrapper);
 
     const row = wrapper.find('.import-group .group-row');
-    // Same header, now allowed to wrap: at 390px the chip drops under the name rather than
-    // pushing the badge and the counts past the panel's edge.
     expect(row.classes()).toContain('group-row--wrap');
     expect(row.find('.suggestion-chip').text()).toBe('Sugerencia · 94%');
     expect(row.find('.count-red').text()).toBe('1');
@@ -967,7 +909,6 @@ describe('ImportPanel — the import', () => {
     const wrapper = await mountPanel();
     await analyse(wrapper);
 
-    // One green and two yellows, both ticked by default.
     expect(button(wrapper, 'Importar').text()).toBe('Importar 3 elementos');
     expect(button(wrapper, 'Importar').props('disable')).toBe(false);
   });
@@ -988,7 +929,6 @@ describe('ImportPanel — the import', () => {
       includeYellow: true,
       skipCodes: ['-H0002'],
     });
-    // The API counts classes, not the single codes the user unticked: the panel shows them back.
     expect(wrapper.find('.result-skipped').text()).toContain('Destildados aquí: 1');
   });
 
@@ -1000,7 +940,6 @@ describe('ImportPanel — the import', () => {
 
     expect(codeless.props('disable')).toBe(true);
     expect(codeless.find('.q-tooltip-stub').text()).toContain('por código');
-    // It stays counted: a row the API can only drop by code cannot be dropped one by one.
     expect(button(wrapper, 'Importar').text()).toBe('Importar 3 elementos');
   });
 
@@ -1009,7 +948,6 @@ describe('ImportPanel — the import', () => {
     await analyse(wrapper);
 
     await checkbox(wrapper, 'Cuerpo de bombo').find('input').trigger('change');
-    // The codeless yellow cannot be unticked, so includeYellow stays true: it is still selected.
     await flushPromises();
     await button(wrapper, 'Importar').trigger('click');
     await flushPromises();
@@ -1187,7 +1125,6 @@ describe('ImportPanel — below sm', () => {
 });
 
 describe('ImportPanel — correcting a row', () => {
-  /** Opens the fourth row's editor (the red one) and waits for the dialog to render. */
   async function openRedRow(wrapper: VueWrapper) {
     await itemRows(wrapper)[3]!.trigger('click');
     await flushPromises();
@@ -1198,13 +1135,11 @@ describe('ImportPanel — correcting a row', () => {
     const wrapper = await mountPanel();
     await analyse(wrapper);
 
-    // A green row has nothing to correct — it is already importable, so it opens nothing.
     await itemRows(wrapper)[0]!.trigger('click');
     expect(wrapper.find('.editor-card').exists()).toBe(false);
 
     const editor = await openRedRow(wrapper);
     expect(editor.exists()).toBe(true);
-    // The top half is the file: its own header row, then the row itself, same column order.
     expect(wrapper.findAll('.file-header').map((cell) => cell.text())).toEqual([
       'CONSECUTIVO',
       'SUB CATEGORIA',
@@ -1221,13 +1156,10 @@ describe('ImportPanel — correcting a row', () => {
     ]);
     expect(editor.text()).toContain('El archivo dice');
     expect(editor.text()).toContain('Lo que se importará · editable');
-    // The bottom half is the item as it would be imported, prefilled from the item and the file:
-    // the same form the inventory creates an item with, on the same attribute set.
     expect(input(wrapper, 'Descripción').props('modelValue')).toBe('Soporte roto');
     expect(select(wrapper, 'Subcategoría').props('modelValue')).toBe('BASE TIPO BOOM');
     expect(attributeRow(attributeRows(wrapper), 'Brand')).toBe('DW');
     expect(attributeRow(attributeRows(wrapper), 'Code')).toBe('-H0004');
-    // Where the row would land, in the words of the tree.
     expect(editor.text()).toContain('BACKLINE › BASE TIPO BOOM');
   });
 
@@ -1257,11 +1189,8 @@ describe('ImportPanel — correcting a row', () => {
     await analyse(wrapper);
     await openRedRow(wrapper);
 
-    // The real API fills `label` with the code for a "Sin descripción" row: editing that would
-    // write a code as a name, so the description comes from the file's own cell.
     expect(input(wrapper, 'Descripción').props('modelValue')).toBe('');
     expect(button(wrapper, 'Guardar').props('disable')).toBe(true);
-    // The code keeps its own row, prefilled from the item.
     expect(attributeRow(attributeRows(wrapper), 'Code')).toBe('-H0004');
   });
 
@@ -1293,9 +1222,6 @@ describe('ImportPanel — correcting a row', () => {
     await button(wrapper, 'Guardar').trigger('click');
     await flushPromises();
 
-    // One correction, trimmed, carrying the sheet the row came from: row numbers repeat. The code,
-    // the brand and the subcategory are the file's own, so they are **not** in the payload: a
-    // correction is the difference from the file, never the whole form.
     expect(mocks.preview).toHaveBeenLastCalledWith(expect.any(File), [
       {
         source: 'BACKLINE',
@@ -1306,14 +1232,12 @@ describe('ImportPanel — correcting a row', () => {
     const [, sent] = mocks.preview.mock.calls[1] as [File, ImportCorrection[]];
     expect(sent[0]).not.toHaveProperty('attributes');
 
-    // The dialog is done and the tree is the answer: that row is green under its group now.
     expect(wrapper.find('.editor-card').exists()).toBe(false);
     const rows = itemRows(wrapper);
     expect(rows).toHaveLength(4);
     expect(rows[3]!.find('.item-status').text()).toBe('verde');
     expect(rows[3]!.text()).toContain('CONGA LP GALAXY 11 3/4');
     expect(rows[3]!.find('.corrected-chip').text()).toBe('Corregido');
-    // The counters moved with it, because they are read off the server's tree.
     expect(wrapper.find('.sheet-row .count-green').text()).toBe('2');
     expect(wrapper.find('.sheet-row .count-red').text()).toBe('0');
   });
@@ -1334,7 +1258,6 @@ describe('ImportPanel — correcting a row', () => {
     await button(wrapper, 'Guardar').trigger('click');
     await flushPromises();
 
-    // The yellow one, still where the server put it.
     await itemRows(wrapper)[1]!.trigger('click');
     await flushPromises();
     input(wrapper, 'Descripción').vm.$emit('update:modelValue', 'Cuerpo de bombo 22"');
@@ -1371,7 +1294,6 @@ describe('ImportPanel — correcting a row', () => {
     await wrapper.find('.undo-correction').trigger('click');
     await flushPromises();
 
-    // Back to the file: the payload is empty again and the mark is gone.
     expect(mocks.preview).toHaveBeenLastCalledWith(expect.any(File), []);
     expect(wrapper.findAll('.corrected-chip')).toHaveLength(0);
     expect(itemRows(wrapper)[3]!.find('.item-status').text()).toBe('rojo');
@@ -1418,7 +1340,6 @@ describe('ImportPanel — correcting a row', () => {
     expect(button(wrapper, 'Guardar').props('disable')).toBe(true);
     await button(wrapper, 'Guardar').trigger('click');
     await flushPromises();
-    // Only the analyse call so far: an empty description was never sent.
     expect(mocks.preview).toHaveBeenCalledTimes(1);
   });
 
@@ -1447,9 +1368,6 @@ describe('ImportPanel — correcting a row', () => {
     await analyse(wrapper);
     await openRedRow(wrapper);
 
-    // Configuration's labels first, then the seven the importer derives — a code the file writes is
-    // an attribute the form has to be able to reach. `Description` is absent because the name field
-    // above the form already is it: two fields for one cell can only disagree.
     expect(attributeRows(wrapper).map((row) => row.code)).toEqual([
       'Brand',
       'Notes',
@@ -1469,7 +1387,6 @@ describe('ImportPanel — correcting a row', () => {
     await analyse(wrapper);
     await openRedRow(wrapper);
 
-    // The file says the brand is DW; the user empties it. Nothing else is touched.
     await setAttribute(wrapper, 'Brand', '');
     await button(wrapper, 'Guardar').trigger('click');
     await flushPromises();
@@ -1498,7 +1415,6 @@ describe('ImportPanel — correcting a row', () => {
     await button(wrapper, 'Guardar').trigger('click');
     await flushPromises();
 
-    // One key, the one that was typed: the rows prefilled from the file are the file, not edits.
     expect(mocks.preview).toHaveBeenLastCalledWith(expect.any(File), [
       {
         source: 'BACKLINE',
@@ -1516,8 +1432,6 @@ describe('ImportPanel — correcting a row', () => {
     await button(wrapper, 'Guardar').trigger('click');
     await flushPromises();
 
-    // No correction, no round trip: only the analyse call so far and the dialog is closed. A
-    // correction that carries the file unchanged would be counted as an edit nobody made.
     expect(mocks.preview).toHaveBeenCalledTimes(1);
     expect(wrapper.find('.editor-card').exists()).toBe(false);
   });
@@ -1532,7 +1446,6 @@ describe('ImportPanel — correcting a row', () => {
     await flushPromises();
 
     expect(wrapper.find('.editor-card').exists()).toBe(true);
-    // The spreadsheet row keeps its columns and scrolls sideways instead of squeezing into 390px.
     expect(wrapper.find('.file-sheet-scroll').exists()).toBe(true);
     expect(wrapper.findAll('.file-header')).toHaveLength(5);
   });

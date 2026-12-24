@@ -2,12 +2,6 @@ using NUnit.Framework;
 
 namespace Testing;
 
-/// <summary>
-/// The global query filters (soft delete IsActive and the organization boundary) may only be turned
-/// off through the named helpers in IMCAPI/DB/TenantQueries.cs — ForOrganization,
-/// ForOrganizationIncludingShared and AcrossOrganizations say which organization a query actually
-/// reaches. A bare IgnoreQueryFilters() anywhere else in IMCAPI is a boundary this test refuses.
-/// </summary>
 [TestFixture]
 public sealed class TenantQueryGuardTests
 {

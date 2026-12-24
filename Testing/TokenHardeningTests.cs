@@ -10,14 +10,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Testing;
 
-/// <summary>
-/// Two things the token path must not depend on: that a token carries the claims the validation
-/// expects, and that only one caller can close a borrow.
-///
-/// A token written by hand — with a leaked key, or by an older build — used to skip the security-stamp
-/// check simply by omitting the claim, so a password reset did not end it. And two stops arriving
-/// together both closed the same borrow and both wrote an end row to the audit.
-/// </summary>
 [NonParallelizable]
 [TestFixture]
 public sealed class TokenHardeningTests : ApiTestBase
@@ -25,10 +17,6 @@ public sealed class TokenHardeningTests : ApiTestBase
     private const string Key = "test-signing-key-with-at-least-32-bytes-123456";
     private const string Issuer = "InventoryManagementContainers.Tests";
 
-    /// <summary>
-    /// A token this API did not mint: same key, same issuer, plausible claims — and whatever the test
-    /// asks for.
-    /// </summary>
     private static string Forge(string subject, string? stamp, string role = "superadmin")
     {
         static string B64(byte[] bytes) => Convert.ToBase64String(bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
@@ -61,7 +49,6 @@ public sealed class TokenHardeningTests : ApiTestBase
     {
         var (subject, stamp) = await BootstrapClaims();
 
-        // The control: the same forged token, with the stamp the account has, authenticates.
         using var withStamp = new HttpRequestMessage(HttpMethod.Get, "/api/item");
         withStamp.Headers.Authorization = new AuthenticationHeaderValue("Bearer", Forge(subject, stamp));
         Assert.That((await Client.SendAsync(withStamp)).StatusCode, Is.EqualTo(HttpStatusCode.OK),
@@ -95,7 +82,6 @@ public sealed class TokenHardeningTests : ApiTestBase
         var borrowed = payload.GetProperty("access_token").GetString()!;
         var sessionId = payload.GetProperty("impersonation_session").GetString()!;
 
-        // The actor's cookie is already in the handler's cookie jar from the login in Start().
         using var one = new HttpRequestMessage(HttpMethod.Post, "/api/auth/stop-impersonation");
         using var two = new HttpRequestMessage(HttpMethod.Post, "/api/auth/stop-impersonation");
         one.Headers.Authorization = new AuthenticationHeaderValue("Bearer", borrowed);

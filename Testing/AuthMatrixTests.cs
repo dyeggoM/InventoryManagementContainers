@@ -13,22 +13,10 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace Testing;
 
-/// <summary>
-/// The authorization matrix in [SECURITY_AUTH_MATRIX.md](../../SECURITY_AUTH_MATRIX.md), executed
-/// instead of described: every protected route is called with no credential and with each role below
-/// its minimum, and the token/refresh abuse cases that a single happy-path test never reaches.
-///
-/// Role ladder used here: superadmin > admin > operador > lector. A route's minimum role is the one
-/// the matrix declares for it; the fixture logs in as each role once and reuses those clients.
-/// </summary>
 [NonParallelizable]
 [TestFixture]
 public sealed class AuthMatrixTests : ApiTestBase
 {
-    /// <summary>
-    /// The matrix is about what a caller without a token gets, so the fixture's shared client is left
-    /// anonymous and every role gets a client of its own.
-    /// </summary>
     protected override bool SignsInAtStartup => false;
 
     protected override async Task StartApi()
@@ -42,7 +30,6 @@ public sealed class AuthMatrixTests : ApiTestBase
 
     protected override void StopApi()
     {
-        // Listed one by one: the NUnit analyzer only credits a direct Dispose call here.
         _lector.Dispose();
         _operador.Dispose();
         _admin.Dispose();
@@ -50,7 +37,6 @@ public sealed class AuthMatrixTests : ApiTestBase
         base.StopApi();
     }
 
-    // Same values ApiFactory injects, so tokens minted here validate against the running app.
     private const string SigningKey = "test-signing-key-with-at-least-32-bytes-123456";
     private const string Issuer = "InventoryManagementContainers.Tests";
 
@@ -59,7 +45,6 @@ public sealed class AuthMatrixTests : ApiTestBase
     private HttpClient _admin = null!;
     private HttpClient _superadmin = null!;
 
-    /// <summary>Verb, path and the cheapest role that may reach it.</summary>
     private static readonly (string Method, string Path, string Minimum)[] Matrix =
     [
         ("GET", "/api/item", "lector"),
@@ -86,8 +71,6 @@ public sealed class AuthMatrixTests : ApiTestBase
     private static HttpRequestMessage Request(string method, string path) => method switch
     {
         "GET" => new HttpRequestMessage(HttpMethod.Get, path),
-        // A body is sent because a 415/400 would hide the 401/403 this test is about: authorization
-        // runs before model binding, so the status still has to be the authorization one.
         "POST" => new HttpRequestMessage(HttpMethod.Post, path)
         {
             Content = path.EndsWith("/upload", StringComparison.Ordinal)
@@ -169,8 +152,6 @@ public sealed class AuthMatrixTests : ApiTestBase
         var failures = new List<string>();
         foreach (var (method, path, minimum) in Matrix)
         {
-            // upload/attachment paths need a real record; a 4xx that is not 401/403 still proves the
-            // request got past authorization, which is what the matrix decides.
             using var request = Request(method, path);
             var response = await clients[minimum].SendAsync(request);
             if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
@@ -205,7 +186,6 @@ public sealed class AuthMatrixTests : ApiTestBase
     public async Task TamperedToken_IsRejected()
     {
         var valid = MintToken(SigningKey, DateTime.UtcNow.AddMinutes(10), "superadmin");
-        // Flip one character of the signature: the header and payload stay valid JSON.
         var parts = valid.Split('.');
         var lastChar = parts[2][^1];
         parts[2] = parts[2][..^1] + (lastChar == 'A' ? 'B' : 'A');
@@ -227,7 +207,6 @@ public sealed class AuthMatrixTests : ApiTestBase
         var refresh = await client.PostAsync("/api/auth/refresh", content: null);
         Assert.That(refresh.StatusCode, Is.EqualTo(HttpStatusCode.OK));
 
-        // Replay the token that the rotation just retired, on a client that carries nothing else.
         using var replayer = Factory.CreateClient();
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
         request.Headers.Add("Cookie", firstCookie);
@@ -238,8 +217,6 @@ public sealed class AuthMatrixTests : ApiTestBase
     [Test]
     public async Task Refresh_TakesItsDatesFromTheServer_NotFromTheBody()
     {
-        // The route has no body parameter at all: this pins that, so a later refactor cannot start
-        // reading a lifetime out of the request and let a client extend its own session.
         using var client = Factory.CreateClient();
         var login = await client.PostAsJsonAsync("/api/auth/login", new { email = "admin@example.test", password = Password });
         Assert.That(login.StatusCode, Is.EqualTo(HttpStatusCode.OK));

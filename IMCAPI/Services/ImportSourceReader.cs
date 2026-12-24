@@ -3,20 +3,10 @@ using ExcelDataReader;
 
 namespace IMCAPI.Services;
 
-/// <summary>
-/// One row of the source file as it was read: text cells keyed the way the header map reads them
-/// (col0, col1, ...), numbered as the user sees it, and still carrying its original columns so a
-/// preview can show the file's own spelling.
-/// </summary>
 internal sealed record RawRow(int Row, string Sheet, Dictionary<string, string> Cells,
     IReadOnlyList<string?> Columns, IReadOnlyDictionary<string, string?>? Raw = null,
     IReadOnlyDictionary<string, string>? Attributes = null);
 
-/// <summary>
-/// Opens an import source with the reader its format asks for and answers one shape — a sheet name
-/// and its rows of text cells — so everything downstream (the judging, the preview, the write) is
-/// shared. It knows nothing about the database and judges nothing: reading only.
-/// </summary>
 internal static class ImportSourceReader
 {
     public static List<(string Name, List<RawRow> Rows)> ReadSource(Stream stream, ImportFormat format,
@@ -28,11 +18,6 @@ internal static class ImportSourceReader
         return ReadSheets(reader);
     }
 
-    /// <summary>
-    /// A CSV has no sheets, so the file is the sheet: its name — the controller passes the file name
-    /// without extension — becomes the root of the tree, and every row is read as text and mapped
-    /// through the same header aliases the workbook path uses.
-    /// </summary>
     private static List<(string Name, List<RawRow> Rows)> ReadCsv(Stream stream, string? sourceName)
     {
         var name = Normalize(sourceName);
@@ -43,18 +28,12 @@ internal static class ImportSourceReader
         foreach (var record in CsvSheetReader.Read(stream))
         {
             rowNumber++;
-            // The number is the record's, not the line's: a quoted field may run over several lines,
-            // and an issue should point at the row the user counts in the spreadsheet.
             if (RawRowAt(rowNumber, name, record) is { } row) rows.Add(row);
         }
 
         return rows.Count == 0 ? new() : new() { (name, rows) };
     }
 
-    /// <summary>
-    /// One row of text cells, keyed the way the header map reads them and numbered as the user sees it.
-    /// Empty cells are absent: a row of nothing is not a record.
-    /// </summary>
     private static RawRow? RawRowAt(int rowNumber, string sheet, IEnumerable<string?> values)
     {
         var cells = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -70,10 +49,6 @@ internal static class ImportSourceReader
         return cells.Count == 0 ? null : new RawRow(rowNumber, sheet, cells, original);
     }
 
-    /// <summary>
-    /// Streams every sheet once, keeping the spreadsheet row number so an issue points at the row
-    /// the user sees in Excel. No typed data set: the file is read as strings and nothing is guessed.
-    /// </summary>
     private static List<(string Name, List<RawRow> Rows)> ReadSheets(IExcelDataReader reader)
     {
         var sheets = new List<(string, List<RawRow>)>();
@@ -97,7 +72,6 @@ internal static class ImportSourceReader
         return sheets;
     }
 
-    /// <summary>Column names the sheet may use, mapped to the one name the importer speaks.</summary>
     private static readonly Dictionary<string, string[]> HeaderAliases = new(StringComparer.OrdinalIgnoreCase)
     {
         ["code"] = new[] { "CONSECUTIVO", "CODIGO", "CÓDIGO", "CODE", "ID", "PLACA" },
@@ -148,7 +122,6 @@ internal static class ImportSourceReader
         return row with { Cells = cells, Raw = raw };
     }
 
-    /// <summary>Trim, collapse inner runs of spaces and drop the BOM some exports carry.</summary>
     public static string Normalize(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return string.Empty;

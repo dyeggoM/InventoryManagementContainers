@@ -2,25 +2,11 @@ using IMCAPI.Services;
 
 namespace Testing;
 
-/// <summary>
-/// The placement ladder, on its own. It used to be reachable only through the import endpoint, so a
-/// rule could be wrong in a way the fixture never happened to exercise. These tests build the
-/// configuration by hand and ask the ladder directly.
-///
-/// The ladder is the product decision: where a row goes, and whether that placement is certain enough
-/// to be imported green. Every rule that fires has to leave a note, because the preview shows it to
-/// the person approving the import.
-/// </summary>
 [TestFixture]
 public sealed class SubcategoryPlacementTests
 {
     private static SubcategoryPlacement.CategoryMap Map()
     {
-        // The shape of the real configuration: categories, and under each one the subcategories that
-        // category owns. Two categories deliberately share a word, which is what makes the resolution
-        // order matter.
-        // The keys are what LoadAsync produces: case and punctuation do not distinguish two names, so
-        // the map has to be built the same way or a test would be exercising a different dictionary.
         static string Key(string label) =>
             new string(label.ToUpperInvariant().Select(ch => char.IsLetterOrDigit(ch) || ch == ' ' ? ch : ' ')
                 .ToArray())
@@ -95,8 +81,6 @@ public sealed class SubcategoryPlacementTests
     [Test]
     public void AccentsDoNotDistinguishTwoNames()
     {
-        // The workshop writes what it hears; the configuration writes what it decided. The same shelf
-        // answers to both.
         var subs = new Dictionary<string, SubcategoryPlacement.CategoryValue>(StringComparer.Ordinal)
         {
             ["SILLA BATERIA"] = new("Hardware", "SILLA BATERIA", "SILLA BATERIA"),
@@ -122,8 +106,6 @@ public sealed class SubcategoryPlacementTests
     [Test]
     public void AnAliasPointsAtALabelTheConfigurationHas()
     {
-        // TECALDO is the file's typo for TECLADO; the alias has to name the configured label, not an
-        // intermediate spelling that Constants does not contain.
         var notes = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         var placement = SubcategoryPlacement.Resolve("TECALDO SENCILLA", "OTROS", Map(), notes);
 
@@ -172,8 +154,6 @@ public sealed class SubcategoryPlacementTests
     [Test]
     public void TheShortestNameThatContainsTheRowWins()
     {
-        // "GUITARRA SENCILLA" fits the plain model and the BAJA one; the shorter is the one the file
-        // meant, and the note says which it chose.
         var placement = Resolve("GUITARRA SENCILLA", out _);
 
         Assert.Multiple(() =>
@@ -186,8 +166,6 @@ public sealed class SubcategoryPlacementTests
     [Test]
     public void ATieBetweenEquallyShortCandidatesKeepsTheFilesOwnWords()
     {
-        // Two candidates, same category, same length: there is no way to tell which one the file
-        // meant, so the group is not guessed — it keeps the words the file wrote.
         var subs = new Dictionary<string, SubcategoryPlacement.CategoryValue>(StringComparer.Ordinal)
         {
             ["BASE DJEMBE"] = new("Hardware", "BASE DJEMBE", "BASE DJEMBE"),
@@ -254,7 +232,6 @@ public sealed class SubcategoryPlacementTests
     [Test]
     public void AnExactMatchWinsOverACloserLookingOne()
     {
-        // HIHAT exists under Cymbals; BASE HIHAT also exists under Hardware. The exact name wins.
         var placement = Resolve("HIHAT", out _);
         Assert.That(placement.Category, Is.EqualTo("Cymbals"));
 
@@ -292,7 +269,6 @@ public sealed class SubcategoryPlacementTests
     [Test]
     public void ACandidateSpanningTwoCategoriesIsNotGuessed()
     {
-        // The same word under two categories means the parent is not knowable from the name alone.
         var subs = new Dictionary<string, SubcategoryPlacement.CategoryValue>(StringComparer.Ordinal)
         {
             ["CONGA"] = new("Percusion", "CONGA", "CONGA"),

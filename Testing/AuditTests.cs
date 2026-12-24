@@ -16,10 +16,6 @@ namespace Testing;
 [TestFixture]
 public sealed class AuditTests : ApiTestBase
 {
-    /// <summary>
-    /// Every test here signs in on its own client: what is under test is what the audit trail records
-    /// of that caller, so a shared signed-in client would blur the actor.
-    /// </summary>
     protected override bool SignsInAtStartup => false;
 
     private const string AuditPassword = "AuditTest!Secure123";

@@ -6,9 +6,7 @@ export interface Attachment {
   type?: string | null;
   fileName?: string | null;
   filePath?: string | null;
-  /** Small compressed preview (data URL); the original lives on the API's disk. */
   thumbnailBase64?: string | null;
-  /** Input only: the picked file as a data URL. Stored to disk by the API. */
   uploadBase64?: string | null;
   attributes?: string | null;
 }
@@ -30,7 +28,6 @@ export const attachmentsService = {
     return api.post<Attachment>('/attachment', attachment);
   },
 
-  /** Uploads the file as bytes: no base64, no third of the size in escaping. */
   upload(itemId: number, file: File, type?: string | null): Promise<Attachment> {
     const form = new FormData();
     form.append('itemId', String(itemId));
@@ -40,18 +37,10 @@ export const attachmentsService = {
     return api.postForm<Attachment>('/attachment/upload', form);
   },
 
-  //   update(id: number, item: Attachment): Promise<Attachment> {
-  //     return api.put<Attachment>(`/attachment/${id}`, item);
-  //   },
-
   delete(id: number): Promise<void> {
     return api.delete<void>(`/attachment/${id}`);
   },
 
-  /**
-   * The original file as bytes, signed with the session token. The route requires read access, so a
-   * plain link answers 401: every read of the original goes through here.
-   */
   fetchFile(id: number): Promise<Blob> {
     return api.getBlob(`/attachment/${id}/file`);
   },

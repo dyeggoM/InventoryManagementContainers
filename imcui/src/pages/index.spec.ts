@@ -7,14 +7,6 @@ import { Dark } from 'quasar';
 import IndexPage from './index.vue';
 import { useThemeStore } from '../stores/theme-store';
 
-/**
- * The header control is the only way for the operator to choose a mode, so this mounts the real
- * layout and clicks it. Quasar's components are stubbed down to the parts the assertion reads (the
- * button's icon, the items' labels and their tick); the store and Quasar's Dark plugin are real, so
- * `imc_theme` and `body--dark` are the app's own.
- */
-
-/** Slots only: the layout and the drawers add nothing this spec reads. */
 function passthrough(name: string) {
   return defineComponent({
     name,
@@ -102,7 +94,6 @@ async function mountPage(): Promise<VueWrapper> {
   return mount(IndexPage, { global: { plugins: [pinia, router], stubs, directives } });
 }
 
-/** The theme button is the one whose accessible name carries the current mode. */
 function themeButton(wrapper: VueWrapper) {
   return wrapper.find('button[aria-label^="Tema:"]');
 }
@@ -131,7 +122,6 @@ describe('header theme control', () => {
       expect(themeOption(wrapper, label).exists()).toBe(true);
     }
 
-    // The tick is on the mode in force, and only there.
     expect(themeOption(wrapper, 'Sistema').find('[data-icon="check"]').exists()).toBe(true);
     expect(themeOption(wrapper, 'Oscuro').find('[data-icon="check"]').exists()).toBe(false);
   });
@@ -145,7 +135,6 @@ describe('header theme control', () => {
     expect(localStorage.getItem('imc_theme')).toBe('dark');
     expect(Dark.isActive).toBe(true);
     expect(document.body.classList.contains('body--dark')).toBe(true);
-    // The button now says "dark" without a reload.
     expect(themeButton(wrapper).attributes('aria-label')).toBe('Tema: Oscuro');
     expect(themeButton(wrapper).attributes('data-icon')).toBe('dark_mode');
     expect(themeOption(wrapper, 'Oscuro').find('[data-icon="check"]').exists()).toBe(true);

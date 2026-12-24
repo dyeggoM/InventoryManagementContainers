@@ -45,11 +45,6 @@
       </div>
     </div>
 
-    <!--
-      The picker lists the items that have no parent: an item already in a set is not offered,
-      because attaching it would move it out of the set that owns it. Both the search and the
-      match line are the tree's own (`services/search.ts`), so the dialog reads like the list.
-    -->
     <q-dialog
       v-model="picker"
       :maximized="$q.screen.lt.sm"
@@ -133,30 +128,12 @@ import type { TreeEntry } from '../composables/useTreeEditor';
 import { countMatches, filterTree, shortValue } from '../services/search';
 import { prettyLabel } from '../services/utilities';
 
-/**
- * The pieces of a set: its children, listed where the set itself is edited.
- *
- * The inventory has always shown a parent's count on the tree row; what it could not do is decide
- * which items belong to a set from the set. Attaching and detaching are the page's calls (it owns
- * the API and the reload), so this component only reports what the user picked.
- *
- * `candidates` is the organization's parentless items, minus this set: an item that already has a
- * parent is not a candidate, because attaching it would silently move it out of its own set.
- */
 const props = withDefaults(
   defineProps<{
-    /** The items currently under this set, in the order the tree returned them. */
     pieces: Item[];
-    /** The items this set may take (see above). */
     candidates: Item[];
-    /** The session cannot write: no adding and no removing. */
     readonly?: boolean;
-    /** A request is in flight: the two writes wait for it instead of racing. */
     busy?: boolean;
-    /**
-     * Turns an attribute code into the text the picker shows under a candidate («Brand» → «Marca»).
-     * The page passes its catalogue's; without one the code is read as words.
-     */
     attributeLabel?: ((code: string) => string) | undefined;
   }>(),
   { readonly: false, busy: false, attributeLabel: undefined },
@@ -171,7 +148,6 @@ const picker = ref(false);
 const query = ref('');
 const chosen = ref<number[]>([]);
 
-/** The candidates as search nodes: no children, or a match would pull unrelated rows in. */
 const searchable = computed<TreeEntry[]>(() =>
   props.candidates.map((item) => ({
     id: item.id,
@@ -182,7 +158,6 @@ const searchable = computed<TreeEntry[]>(() =>
   })),
 );
 
-/** The label of an attribute code; see the `attributeLabel` prop. */
 function labelFor(code: string): string {
   return props.attributeLabel ? props.attributeLabel(code) : prettyLabel(code);
 }
@@ -204,7 +179,6 @@ function openPicker() {
   picker.value = true;
 }
 
-/** One confirm for the whole selection: the page posts it as one request. */
 function confirm() {
   if (chosen.value.length === 0) return;
   emit('add', [...chosen.value]);
@@ -212,7 +186,6 @@ function confirm() {
   chosen.value = [];
 }
 
-/** What the row says besides its name: the brand and the code the inventory already carries. */
 function detail(entry: { attributes?: string | null | undefined }): string {
   const attributes = attributesOf(entry.attributes);
   return [attributes.Brand, attributes.Code]
@@ -221,7 +194,6 @@ function detail(entry: { attributes?: string | null | undefined }): string {
     .join(' · ');
 }
 
-/** A record whose attributes are not a JSON object simply has none to show. */
 function attributesOf(raw: string | null | undefined): Record<string, string> {
   if (!raw) return {};
   try {

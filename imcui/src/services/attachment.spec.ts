@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, setLoginRedirect } from './api';
 import { attachmentsService } from './attachment';
 
-/** A binary answer: the route sends bytes, so only `blob()` is meaningful here. */
 function blobResponse(body: Blob, status = 200): Response {
   return {
     ok: status >= 200 && status < 300,
@@ -40,7 +39,6 @@ describe('attachmentsService.fetchFile', () => {
     expect((requests[0]!.init?.headers as Record<string, string>).Authorization).toBe(
       'Bearer token-1',
     );
-    // The same object the API sent: the preview and the download both read it.
     expect(result).toBe(file);
     expect(result.type).toBe('image/png');
   });

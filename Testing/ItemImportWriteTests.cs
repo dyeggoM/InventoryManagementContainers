@@ -7,18 +7,10 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Testing;
 
-/// <summary>
-/// The second call: the one that writes. Each test gets its own database, because these tests change
-/// the tree and one of them runs the same import twice.
-/// </summary>
 [NonParallelizable]
 [TestFixture]
 public sealed class ItemImportWriteTests : ApiTestBase
 {
-    /// <summary>
-    /// Each test writes to the tree and one of them imports the same file twice, so each test needs a
-    /// database nothing else has touched.
-    /// </summary>
     protected override bool FreshApiPerTest => true;
 
     [Test]
@@ -142,8 +134,6 @@ public sealed class ItemImportWriteTests : ApiTestBase
         Assert.That(rows, Has.Count.EqualTo(1), "one summary row, not one per record");
         Assert.That(rows[0].AfterJson, Does.Contain("\"createdItems\":5"));
 
-        // The interceptor writes at the persistence layer, so each created node also leaves its own
-        // Create row: the summary says what the import was, the per-entity rows say what it made.
         var created = await context.AuditLogs.CountAsync(row => row.Action == "Create" && row.Entity == "Item");
         Assert.That(created, Is.EqualTo(5 + 4 + 4), "five records, four groups and four categories were created");
     }

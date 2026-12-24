@@ -6,8 +6,6 @@ import { ApiError } from '@services/api';
 import type { ArchiveEntry } from '@services/archive';
 import { asText, formatTimestamp } from '@services/utilities';
 
-// The panel talks to the API and to Quasar's notifications; both are replaced so the test sees the
-// filtered call shape and the copy the user reads, not a network or a toast queue.
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   restore: vi.fn(),
@@ -66,7 +64,6 @@ const QBtn = defineComponent({
 
 type Column = { name: string; field: string };
 
-/** One row of the stub table, as a component so the test can address its buttons by type. */
 const QTableRow = defineComponent({
   name: 'QTableRow',
   props: { row: { type: Object as PropType<Record<string, unknown>>, required: true } },
@@ -75,7 +72,6 @@ const QTableRow = defineComponent({
   },
 });
 
-/** A table that keeps the rows and the scoped slots visible: the panel's cells are what is tested. */
 const QTable = defineComponent({
   name: 'QTable',
   props: {
@@ -213,7 +209,6 @@ async function mountPanel(mobile = false): Promise<VueWrapper> {
   const wrapper = mount(ArchivePanel, {
     global: {
       stubs,
-      // `$q` is a Quasar plugin global property, injected the way every spec provides one.
       mocks: { $q: { screen: { lt: { sm: mobile } } } },
     },
   });
@@ -298,7 +293,6 @@ describe('ArchivePanel', () => {
     const wrapper = await mountPanel();
     await restoreButton(rowAt(wrapper, 0)).trigger('click');
 
-    // Nothing happened yet: the first click only opens the dialog.
     expect(mocks.restore).not.toHaveBeenCalled();
     expect(wrapper.text()).toContain('Restaurar registro');
 
@@ -380,13 +374,10 @@ describe('ArchivePanel', () => {
 
     const wrapper = await mountPanel(true);
 
-    // Six columns do not fit a phone: the row becomes a card and the table is not rendered.
     expect(wrapper.find('.q-table-stub').exists()).toBe(false);
 
     const card = wrapper.find('.archive-card');
     expect(card.exists()).toBe(true);
-    // The card list is a flex column: without `full-width` the card takes its min-content width and
-    // a long label pushes Restaurar off the right of a 390px screen (it measured 421px).
     expect(card.classes()).toContain('full-width');
     expect(card.text()).toContain('Taladro');
     expect(card.text()).toContain('#7');
@@ -395,7 +386,6 @@ describe('ArchivePanel', () => {
     expect(card.text()).toContain('En archivo');
     expect(card.find('[aria-label="Tenía adjuntos"]').exists()).toBe(true);
 
-    // The action is in the card, and it still reaches the service after the confirmation.
     await card.find('button[aria-label="Restaurar Taladro"]').trigger('click');
     expect(mocks.restore).not.toHaveBeenCalled();
     const confirm = wrapper
@@ -423,7 +413,6 @@ describe('ArchivePanel', () => {
     const mobile = await mountPanel(true);
     expect(mobile.find('.filters').classes()).toContain('column');
     for (const field of mobile.findAll('.filters > div')) {
-      // Each control takes the full width instead of two-per-row at 50%.
       expect(field.classes()).toContain('full-width');
     }
     expect(mobile.find('.filter-actions').classes()).toContain('full-width');
@@ -444,7 +433,6 @@ describe('ArchivePanel', () => {
     await wrapper.find('button[aria-label="Página siguiente"]').trigger('click');
     await flushPromises();
 
-    // A null total must not turn page 2 into "página 2 de 1", and the pager keeps working.
     expect(wrapper.text()).toContain('página 2 de 3');
     expect(
       wrapper.find('button[aria-label="Página siguiente"]').attributes('disabled'),

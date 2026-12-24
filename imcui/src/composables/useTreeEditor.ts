@@ -1,23 +1,16 @@
-// Shared state machine for both master-detail pages: the tree, the form, and the four operations
-// (load, select, save, delete). Pages supply the service, the blank entry and the hooks.
 import { computed, nextTick, ref, type Ref } from 'vue';
 import { useQuasar } from 'quasar';
 import { useFeedback } from './useFeedback';
 
-/** The shape every node of a tree editor needs: what it is called and where it sits. */
 export interface TreeEntry {
   id: number;
   label: string;
   icon?: string;
   children: TreeEntry[];
   parentId?: number | null | undefined;
-  /** Only the count matters here: the list marks records that carry files. */
   attachmentCount?: number | undefined;
-  /** The attribute rows as stored, so a search can look inside them. */
   attributes?: string | null | undefined;
-  /** Set while searching: the attribute code that matched and its value, shown under the label. */
   match?: { code: string; value: string } | null;
-  /** Set while searching: this row matched on its own, so it counts as a result. */
   hit?: boolean;
 }
 
@@ -28,7 +21,6 @@ export interface FlatEntry {
   depth: number;
 }
 
-/** The slice of a service a tree editor needs; the pages pass their own. */
 export interface TreeService<T extends TreeEntry> {
   getAll(): Promise<{ tree: T[]; panels: T[] }>;
   create(item: T): Promise<unknown>;
@@ -38,42 +30,21 @@ export interface TreeService<T extends TreeEntry> {
 
 export interface TreeEditorOptions<T extends TreeEntry> {
   service: TreeService<T>;
-  /** A node with the sentinel id 0: the "Add New" row every tree and panel list starts with. */
   addNew: () => T;
-  /** An editable entry with the sentinel id, used to clear the form. */
   blank: () => T;
   flatten: (nodes: T[]) => FlatEntry[];
   emptyMessage: string;
   deleteHint: string;
   splitter?: number;
-  /** Runs after a node is copied into the form (load attachments, parse attributes, ...). */
   onSelect?: (entry: T) => void | Promise<void>;
-  /** Runs after a record has been copied into a new, unsaved form. */
   onDuplicate?: (source: T) => void;
   onReset?: () => void;
-  /** Runs before a save, for payload shaping the service cannot know about. */
   beforeSave?: (entry: T) => void;
-  /**
-   * Runs after the record is stored and before the list reloads: the moment a new record has an id
-   * and its files can be uploaded against it.
-   */
   afterSave?: (id: number) => void | Promise<void>;
-  /** Returns a message to stop the save and show it, or null when the form is valid. */
   validate?: (entry: T) => string | null;
-  /**
-   * Everything the form holds, as a string: the entry plus whatever the page keeps beside it
-   * (attributes, attachment rows). Compared against the last loaded/saved value to know whether
-   * closing the form would throw work away. The entry is passed in so the page never has to close
-   * over a ref declared by this very call.
-   */
   dirtySnapshot?: (entry: T) => string;
 }
 
-/**
- * The state and the four operations every master-detail tree page performs: load a tree and its
- * panels, select a node into the form, save it, delete it. Two pages duplicated all of this
- * line-for-line with only the service and the form fields differing.
- */
 export function useTreeEditor<T extends TreeEntry>(options: TreeEditorOptions<T>) {
   const feedback = useFeedback();
   const $q = useQuasar();
@@ -92,18 +63,13 @@ export function useTreeEditor<T extends TreeEntry>(options: TreeEditorOptions<T>
   const currentSnapshot = computed(() =>
     options.dirtySnapshot ? options.dirtySnapshot(treeItem.value) : JSON.stringify(treeItem.value),
   );
-  // null until a record is loaded or saved: an editor nobody has touched is never dirty, and a
-  // phone that has not opened a form must not be asked to discard anything.
   const cleanSnapshot = ref<string | null>(null);
   const isDirty = computed(
     () => cleanSnapshot.value !== null && currentSnapshot.value !== cleanSnapshot.value,
   );
 
-  /** Remembers the form as it stands: called once the data is in, so typing is what makes it dirty. */
   function markClean() {
     cleanSnapshot.value = currentSnapshot.value;
-    // Pages mirror the form into the entry with watchers (attributes -> entry.attributes); take
-    // the snapshot again once those have run, or a freshly opened record looks edited.
     void nextTick(() => {
       cleanSnapshot.value = currentSnapshot.value;
     });
@@ -133,8 +99,6 @@ export function useTreeEditor<T extends TreeEntry>(options: TreeEditorOptions<T>
     loading.value = true;
     try {
       const response = await options.service.getAll();
-      // The tree lists real records only; the empty entry lives in the panels, so "new" is a
-      // button and not a node pretending to be an item.
       tree.value = response?.tree ?? [];
       panels.value = [...(response?.panels ?? []), options.addNew()];
     } catch (error) {
@@ -142,7 +106,6 @@ export function useTreeEditor<T extends TreeEntry>(options: TreeEditorOptions<T>
     } finally {
       loading.value = false;
       expanded.value = collectExpandable(tree.value);
-      // Re-create the tree with data present so expansion and node state start consistent.
       treeVersion.value += 1;
     }
   }
@@ -166,7 +129,6 @@ export function useTreeEditor<T extends TreeEntry>(options: TreeEditorOptions<T>
     markClean();
   }
 
-  /** Opens a blank form: the panel on a desktop, the sheet on a phone. */
   function createEntry() {
     resetTreeItem();
     if ($q.screen.lt.md) {
@@ -174,19 +136,14 @@ export function useTreeEditor<T extends TreeEntry>(options: TreeEditorOptions<T>
     }
   }
 
-  /** Opens a blank form already parented to the record on screen, so a child is one tap away. */
   function createChildEntry() {
     const parentId = treeItem.value.id;
     if (parentId <= 0) return;
     createEntry();
     treeItem.value.parentId = parentId;
-    markClean(); // a blank form with its parent pre-filled is still nothing the user typed
+    markClean();
   }
 
-  /**
-   * Opens a new form seeded from the record on screen: kits and sets repeat, and retyping ten
-   * attributes to add the next drum is the kind of work a phone should not ask for.
-   */
   function duplicateEntry() {
     const source = treeItem.value;
     if (source.id <= 0) return;
@@ -264,7 +221,6 @@ export function useTreeEditor<T extends TreeEntry>(options: TreeEditorOptions<T>
       .flatten(tree.value)
       .filter((entry) => entry.id != treeItem.value.id || treeItem.value.id === 0)
       .map((entry) => ({
-        // The sentinel node means "no parent"; the select emits it as null.
         value: entry.id === 0 ? null : entry.id,
         label: entry.id === 0 ? 'Sin padre' : entry.hierarchicalLabel,
         displayLabel: `${'  '.repeat(entry.depth)}${entry.label}`,
