@@ -95,8 +95,8 @@ public sealed class SubcategoryPlacement
     /// </summary>
     internal async Task<CategoryMap> LoadAsync(int organizationId, CancellationToken cancellationToken)
     {
-        var rows = await _context.Constants.IgnoreQueryFilters().AsNoTracking()
-            .Where(row => row.TenantId == organizationId && row.IsActive && row.Group != null)
+        var rows = await _context.Constants.ForOrganization(organizationId).AsNoTracking()
+            .Where(row => row.IsActive && row.Group != null)
             .Select(row => new { row.Id, row.Group, row.Label, row.Code, row.ParentId })
             .ToListAsync(cancellationToken);
 

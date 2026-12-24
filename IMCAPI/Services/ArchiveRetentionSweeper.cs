@@ -1,3 +1,4 @@
+using IMCAPI.DB;
 using Microsoft.Extensions.Configuration;
 using Microsoft.EntityFrameworkCore;
 
@@ -72,8 +73,8 @@ public sealed class ArchiveRetentionSweeper : BackgroundService
             var tenant = scope.ServiceProvider.GetRequiredService<TenantScope>();
             var db = scope.ServiceProvider.GetRequiredService<IMCAPI.DB.ApplicationContext>();
             // The sweeper has no token; explicitly enumerate active organizations, never sweep an implicit "all".
-            var organizations = await db.Constants.IgnoreQueryFilters()
-                .Where(row => row.Group == "Organization" && row.TenantId == 0 && row.IsActive)
+            var organizations = await db.Constants.ForOrganization(0)
+                .Where(row => row.Group == "Organization" && row.IsActive)
                 .Select(row => row.Id).ToListAsync(cancellationToken);
             var retention = scope.ServiceProvider.GetRequiredService<ArchiveRetention>();
             var cutoff = DateTime.UtcNow.AddDays(-ageDays);

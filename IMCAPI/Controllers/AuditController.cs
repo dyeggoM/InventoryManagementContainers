@@ -31,7 +31,7 @@ public sealed class AuditController(ApplicationContext context) : ControllerBase
             action = canonicalAction;
         }
 
-        var query = context.AuditLogs.IgnoreQueryFilters().AsNoTracking().AsQueryable();
+        var query = context.AuditLogs.AcrossOrganizations().AsNoTracking().AsQueryable();
         // The model's query filter is `TenantId == CurrentTenantId`, and an anonymous request has no
         // organization claim: Login, LoginFailed, RefreshReuse and role changes are therefore written
         // at tenant 0 and were invisible to every reader. A superadmin reads its own organization

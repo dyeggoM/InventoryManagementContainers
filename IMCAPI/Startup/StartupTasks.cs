@@ -30,7 +30,7 @@ public static class StartupTasks
                 DatabaseSeeder.BackfillAttachmentsAsync(context, storage).GetAwaiter().GetResult();
 
                 // Attribute definitions predate typed values; backfill each organization's copy.
-                foreach (var organizationId in context.Constants.IgnoreQueryFilters()
+                foreach (var organizationId in context.Constants.AcrossOrganizations()
                     .Where(row => row.Group == "Organization" && row.IsActive).Select(row => row.Id).ToArray())
                 {
                     tenant.SelectSystemTenant(organizationId);

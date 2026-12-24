@@ -4,7 +4,7 @@ using System.Reflection.Metadata;
 
 namespace IMCAPI.DB.Entities
 {
-    public class Base
+    public class Base : ITenantScoped
     {
         [Key]
         [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
