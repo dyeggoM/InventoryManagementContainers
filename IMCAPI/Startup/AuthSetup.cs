@@ -3,12 +3,50 @@ using IMCAPI.DB;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.IdentityModel.Tokens;
 
 namespace IMCAPI.Startup;
 
 public static class AuthSetup
 {
+    internal static bool AllowsPlainHttp(IConfiguration configuration) =>
+        ReadPlainHttp(configuration).Allowed;
+
+    internal static PlainHttpValue ReadPlainHttp(IConfiguration configuration)
+    {
+        var configValue = configuration["Auth:AllowPlainHttp"];
+        if (IsMeaningful(configValue))
+            return Parse(configValue!, "Auth:AllowPlainHttp");
+        var envValue = Environment.GetEnvironmentVariable("AUTH_ALLOW_PLAIN_HTTP");
+        if (IsMeaningful(envValue))
+            return Parse(envValue!, "AUTH_ALLOW_PLAIN_HTTP");
+        return new PlainHttpValue(false, false, null, null);
+    }
+
+    private static bool IsMeaningful(string? value) => !string.IsNullOrWhiteSpace(value);
+
+    private static PlainHttpValue Parse(string value, string source)
+    {
+        switch (value.Trim().ToLowerInvariant())
+        {
+            case "true":
+            case "1":
+            case "yes":
+            case "on":
+                return new PlainHttpValue(true, false, value, source);
+            case "false":
+            case "0":
+            case "no":
+            case "off":
+                return new PlainHttpValue(false, false, value, source);
+            default:
+                return new PlainHttpValue(false, true, value, source);
+        }
+    }
+
+    internal readonly record struct PlainHttpValue(bool Allowed, bool Unrecognized, string? Raw, string? Source);
+
     public static void AddJwtAuthentication(this WebApplicationBuilder builder)
     {
         var jwtKey = builder.Configuration["Auth:Jwt:Key"] ?? Environment.GetEnvironmentVariable("AUTH_JWT_KEY")

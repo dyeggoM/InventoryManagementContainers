@@ -21,6 +21,8 @@ namespace IMCAPI
 
             var app = builder.Build();
 
+            var allowPlainHttp = Startup.AuthSetup.AllowsPlainHttp(app.Configuration);
+
             app.LogConfigurationWarnings();
 
             if (app.Environment.IsDevelopment())
@@ -36,7 +38,10 @@ namespace IMCAPI
 
             app.UseCors("AllowCors");
 
-            app.UseHttpsRedirection();
+            if (!allowPlainHttp)
+            {
+                app.UseHttpsRedirection();
+            }
 
             app.UseRateLimiter();
 
