@@ -1,6 +1,5 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using ExcelDataReader;
 using IMCAPI.DB;
 using IMCAPI.DB.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -90,10 +89,6 @@ public sealed class ItemImporter
         public IReadOnlyList<string> CorrectionIssues { get; init; } = Array.Empty<string>();
     }
 
-    private sealed record RawRow(int Row, string Sheet, Dictionary<string, string> Cells,
-        IReadOnlyList<string?> Columns, IReadOnlyDictionary<string, string?>? Raw = null,
-        IReadOnlyDictionary<string, string>? Attributes = null);
-
     /// <param name="format">
     /// Which reader to use. The caller knows the extension, so this is told, never guessed.
     /// </param>
@@ -130,7 +125,7 @@ public sealed class ItemImporter
         var seenCodes = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         var duplicates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
-        var sources = ReadSource(stream, format, sourceName);
+        var sources = ImportSourceReader.ReadSource(stream, format, sourceName);
         var headers = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
         var correctionMessages = (correctionIssues ?? Array.Empty<string>()).ToList();
         var selected = new Dictionary<(string Sheet, int Row), ImportCorrection>();
@@ -150,20 +145,20 @@ public sealed class ItemImporter
         // attempted repair could mark an unrelated, previously importable row red.
         var fileCodes = sources.SelectMany(source =>
         {
-            var index = source.Rows.FindIndex(row => HeaderMap(row.Cells).ContainsKey("description"));
+            var index = source.Rows.FindIndex(row => ImportSourceReader.HeaderMap(row.Cells).ContainsKey("description"));
             if (index < 0) return Enumerable.Empty<(string Sheet, int Row, string? Code)>();
-            var header = HeaderMap(source.Rows[index].Cells);
+            var header = ImportSourceReader.HeaderMap(source.Rows[index].Cells);
             return source.Rows.Skip(index + 1).Select(row =>
-                (row.Sheet, row.Row, Code: CleanOrNull(MapCells(row, header,
+                (row.Sheet, row.Row, Code: ImportSourceReader.CleanOrNull(ImportSourceReader.MapCells(row, header,
                     source.Rows[index].Columns.Select(value => value ?? string.Empty).ToList()).Cells.GetValueOrDefault("code"))));
         }).ToList();
         foreach (var (key, correction) in selected.ToList())
         {
             if (!correction.Fields.TryGetValue("code", out var proposed)) continue;
-            var code = CleanOrNull(proposed);
+            var code = ImportSourceReader.CleanOrNull(proposed);
             if (code is null) continue;
             if (fileCodes.Any(other => (other.Sheet, other.Row) != key &&
-                string.Equals(CleanOrNull(selected.TryGetValue((other.Sheet, other.Row), out var otherEdit) &&
+                string.Equals(ImportSourceReader.CleanOrNull(selected.TryGetValue((other.Sheet, other.Row), out var otherEdit) &&
                     otherEdit.Fields.TryGetValue("code", out var changed) ? changed : other.Code),
                     code, StringComparison.OrdinalIgnoreCase)))
             {
@@ -179,7 +174,7 @@ public sealed class ItemImporter
 
             // The header is the first row that names the columns: some sheets carry a title row
             // ("CASES") above it, and a sheet without one is not importable at all.
-            var headerIndex = rows.FindIndex(row => HeaderMap(row.Cells).ContainsKey("description"));
+            var headerIndex = rows.FindIndex(row => ImportSourceReader.HeaderMap(row.Cells).ContainsKey("description"));
             if (headerIndex < 0)
             {
                 issues.Add(new ImportIssue(sheetName, rows[0].Row, Red,
@@ -187,12 +182,12 @@ public sealed class ItemImporter
                 continue;
             }
 
-            var header = HeaderMap(rows[headerIndex].Cells);
+            var header = ImportSourceReader.HeaderMap(rows[headerIndex].Cells);
             var sourceHeader = rows[headerIndex].Columns.Select(value => value ?? string.Empty).ToList();
             headers[sheetName] = sourceHeader;
             var data = rows.Skip(headerIndex + 1).Select(row =>
             {
-                var mapped = MapCells(row, header, sourceHeader);
+                var mapped = ImportSourceReader.MapCells(row, header, sourceHeader);
                 if (!selected.TryGetValue((sheetName, row.Row), out var correction)) return mapped;
                 var cells = new Dictionary<string, string>(mapped.Cells, StringComparer.OrdinalIgnoreCase);
                 foreach (var (field, value) in correction.Fields)
@@ -213,7 +208,7 @@ public sealed class ItemImporter
                     if (column == "code")
                     {
                         // The explicit code (or the file code) is what collision checks and storage use.
-                        if (!string.Equals(CleanOrNull(value), CleanOrNull(cells.GetValueOrDefault("code")),
+                        if (!string.Equals(ImportSourceReader.CleanOrNull(value), ImportSourceReader.CleanOrNull(cells.GetValueOrDefault("code")),
                             StringComparison.Ordinal))
                             correctionMessages.Add($"Fila {row.Row} ({sheetName}): attributes.Code no coincide con code; prevalece code.");
                         continue;
@@ -225,8 +220,8 @@ public sealed class ItemImporter
                     }
                     else if (value.Length > 0) extra[key] = value;
                 }
-                var label = Clean(cells.GetValueOrDefault("description"));
-                var code = CleanOrNull(cells.GetValueOrDefault("code"));
+                var label = ImportSourceReader.Clean(cells.GetValueOrDefault("description"));
+                var code = ImportSourceReader.CleanOrNull(cells.GetValueOrDefault("code"));
                 if (label.Length == 0 || (code is not null && (!CodeShape.IsMatch(code) || takenCodes.Contains(code))))
                 {
                     correctionMessages.Add($"Fila {row.Row} ({sheetName}): corrección inválida; se conserva la fila original.");
@@ -465,7 +460,7 @@ public sealed class ItemImporter
                         continue;
                     }
 
-                    var pair = (parent.Id, Normalize(item.Label));
+                    var pair = (parent.Id, ImportSourceReader.Normalize(item.Label));
                     if (item.Code is null && existingPairs.Contains(pair))
                     {
                         skippedExisting++;
@@ -528,7 +523,7 @@ public sealed class ItemImporter
         Put("Description", source.Label);
         // Stored by code; the label is only another spelling of the same catalog value.
         Put("Brand", source.Brand is not null && brandCodes is not null
-            && brandCodes.TryGetValue(Clean(source.Brand), out var brandCode) ? brandCode : source.Brand);
+            && brandCodes.TryGetValue(ImportSourceReader.Clean(source.Brand), out var brandCode) ? brandCode : source.Brand);
         Put("Code", source.Code);
         Put("Reference", source.Reference);
         Put("Serial", source.Serial);
@@ -541,7 +536,7 @@ public sealed class ItemImporter
     }
 
     private static bool Same(string? left, string? right) =>
-        string.Equals(Normalize(left), Normalize(right), StringComparison.Ordinal);
+        string.Equals(ImportSourceReader.Normalize(left), ImportSourceReader.Normalize(right), StringComparison.Ordinal);
 
     /// <summary>Every (parent, name) already in the tree, so a nameless record is not created twice.</summary>
     private async Task<HashSet<(int?, string)>> ExistingPairsAsync(int organizationId, CancellationToken cancellationToken)
@@ -549,7 +544,7 @@ public sealed class ItemImporter
         var rows = await _context.Items.ForOrganization(organizationId)
             .Select(item => new { item.ParentId, item.Label })
             .ToListAsync(cancellationToken);
-        return rows.Select(row => (row.ParentId, Normalize(row.Label))).ToHashSet();
+        return rows.Select(row => (row.ParentId, ImportSourceReader.Normalize(row.Label))).ToHashSet();
     }
 
     /// <summary>
@@ -568,24 +563,24 @@ public sealed class ItemImporter
 
         foreach (var row in rows)
         {
-            var description = Clean(row.Cells.GetValueOrDefault("description"));
-            var subcategory = Clean(row.Cells.GetValueOrDefault("subcategory"));
+            var description = ImportSourceReader.Clean(row.Cells.GetValueOrDefault("description"));
+            var subcategory = ImportSourceReader.Clean(row.Cells.GetValueOrDefault("subcategory"));
 
             if (description.Length == 0)
             {
                 // A section title ("HARDWARE", "FOOT SWITCH") is not a lost record; a row with a code
                 // or a brand and no name is.
                 if (LooksLikeSectionTitle(row)) { skippedSections++; continue; }
-                var rowCode = Clean(row.Cells.GetValueOrDefault("code"));
+                var rowCode = ImportSourceReader.Clean(row.Cells.GetValueOrDefault("code"));
                 var orphan = SubcategoryPlacement.Resolve(subcategory, name, categories, normalizations);
                 built.Add((orphan, new ImportItem(
                     Label: rowCode is { Length: > 0 } ? rowCode : "(sin nombre)",
-                    Code: CleanOrNull(row.Cells.GetValueOrDefault("code")),
-                    Brand: CleanOrNull(row.Cells.GetValueOrDefault("brand")),
-                    Reference: CleanOrNull(row.Cells.GetValueOrDefault("reference")),
-                    Serial: CleanOrNull(row.Cells.GetValueOrDefault("serial")),
-                    Notes: CleanOrNull(row.Cells.GetValueOrDefault("notes")),
-                    Dimensions: CleanOrNull(row.Cells.GetValueOrDefault("dimensions")),
+                    Code: ImportSourceReader.CleanOrNull(row.Cells.GetValueOrDefault("code")),
+                    Brand: ImportSourceReader.CleanOrNull(row.Cells.GetValueOrDefault("brand")),
+                    Reference: ImportSourceReader.CleanOrNull(row.Cells.GetValueOrDefault("reference")),
+                    Serial: ImportSourceReader.CleanOrNull(row.Cells.GetValueOrDefault("serial")),
+                    Notes: ImportSourceReader.CleanOrNull(row.Cells.GetValueOrDefault("notes")),
+                    Dimensions: ImportSourceReader.CleanOrNull(row.Cells.GetValueOrDefault("dimensions")),
                     Status: Red, Reasons: new[] { "Sin descripción." }, Row: row.Row, Source: name, Raw: row.Raw,
                     Attributes: row.Attributes)));
                 issues.Add(new ImportIssue(name, row.Row, Red, "Fila sin descripción: no se puede nombrar el elemento."));
@@ -626,7 +621,7 @@ public sealed class ItemImporter
             else if (status == Green) status = Yellow;
         }
 
-        var code = CleanOrNull(row.Cells.GetValueOrDefault("code"));
+        var code = ImportSourceReader.CleanOrNull(row.Cells.GetValueOrDefault("code"));
         if (code is not null)
         {
             if (!CodeShape.IsMatch(code))
@@ -652,12 +647,12 @@ public sealed class ItemImporter
             Flag("Sin código: se puede importar, pero no se podrá distinguir de otro elemento igual.");
         }
 
-        var brand = CleanOrNull(row.Cells.GetValueOrDefault("brand"));
+        var brand = ImportSourceReader.CleanOrNull(row.Cells.GetValueOrDefault("brand"));
         if (brand is null)
         {
             Flag("Sin marca.");
         }
-        else if (!brands.ContainsKey(Clean(brand)))
+        else if (!brands.ContainsKey(ImportSourceReader.Clean(brand)))
         {
             // Red, not yellow: the import would otherwise store a brand the catalogue does not
             // know, an item the attribute validation refuses to save again. It stays out.
@@ -672,10 +667,10 @@ public sealed class ItemImporter
         }
 
         return new ImportItem(description, code, brand,
-            CleanOrNull(row.Cells.GetValueOrDefault("reference")),
-            CleanOrNull(row.Cells.GetValueOrDefault("serial")),
-            CleanOrNull(row.Cells.GetValueOrDefault("notes")),
-            CleanOrNull(row.Cells.GetValueOrDefault("dimensions")),
+            ImportSourceReader.CleanOrNull(row.Cells.GetValueOrDefault("reference")),
+            ImportSourceReader.CleanOrNull(row.Cells.GetValueOrDefault("serial")),
+            ImportSourceReader.CleanOrNull(row.Cells.GetValueOrDefault("notes")),
+            ImportSourceReader.CleanOrNull(row.Cells.GetValueOrDefault("dimensions")),
             status, reasons, row.Row);
     }
 
@@ -686,155 +681,6 @@ public sealed class ItemImporter
         if (filled.Count > 1) return false;
         var only = filled[0].Value;
         return !CodeLike.IsMatch(only);
-    }
-
-    /// <summary>
-    /// Opens the file with the reader its format asks for. Both readers answer the same shape — a name
-    /// and its rows of text cells — so everything downstream is shared.
-    /// </summary>
-    private static List<(string Name, List<RawRow> Rows)> ReadSource(Stream stream, ImportFormat format,
-        string? sourceName) => format == ImportFormat.Csv ? ReadCsv(stream, sourceName) : ReadWorkbook(stream);
-
-    private static List<(string Name, List<RawRow> Rows)> ReadWorkbook(Stream stream)
-    {
-        using var reader = ExcelReaderFactory.CreateReader(stream);
-        return ReadSheets(reader);
-    }
-
-    /// <summary>
-    /// A CSV has no sheets, so the file is the sheet: its name — the controller passes the file name
-    /// without extension — becomes the root of the tree, and every row is read as text and mapped
-    /// through the same header aliases the workbook path uses.
-    /// </summary>
-    private static List<(string Name, List<RawRow> Rows)> ReadCsv(Stream stream, string? sourceName)
-    {
-        var name = Normalize(sourceName);
-        if (name.Length == 0) name = "HOJA 1";
-
-        var rows = new List<RawRow>();
-        var rowNumber = 0;
-        foreach (var record in CsvSheetReader.Read(stream))
-        {
-            rowNumber++;
-            // The number is the record's, not the line's: a quoted field may run over several lines,
-            // and an issue should point at the row the user counts in the spreadsheet.
-            if (RawRowAt(rowNumber, name, record) is { } row) rows.Add(row);
-        }
-
-        return rows.Count == 0 ? new() : new() { (name, rows) };
-    }
-
-    /// <summary>
-    /// One row of text cells, keyed the way the header map reads them and numbered as the user sees it.
-    /// Empty cells are absent: a row of nothing is not a record.
-    /// </summary>
-    private static RawRow? RawRowAt(int rowNumber, string sheet, IEnumerable<string?> values)
-    {
-        var cells = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var original = values.ToArray();
-        var column = 0;
-        foreach (var value in original)
-        {
-            var text = value?.Trim() ?? string.Empty;
-            if (text.Length > 0) cells[$"col{column}"] = text;
-            column++;
-        }
-
-        return cells.Count == 0 ? null : new RawRow(rowNumber, sheet, cells, original);
-    }
-
-    /// <summary>
-    /// Streams every sheet once, keeping the spreadsheet row number so an issue points at the row
-    /// the user sees in Excel. No typed data set: the file is read as strings and nothing is guessed.
-    /// </summary>
-    private static List<(string Name, List<RawRow> Rows)> ReadSheets(IExcelDataReader reader)
-    {
-        var sheets = new List<(string, List<RawRow>)>();
-        do
-        {
-            var name = string.IsNullOrWhiteSpace(reader.Name) ? $"Hoja {sheets.Count + 1}" : reader.Name.Trim();
-            var rows = new List<RawRow>();
-            var rowNumber = 0;
-            while (reader.Read())
-            {
-                rowNumber++;
-                var values = new string?[reader.FieldCount];
-                for (var column = 0; column < reader.FieldCount; column++)
-                    values[column] = Convert.ToString(reader.GetValue(column));
-                if (RawRowAt(rowNumber, name, values) is { } row) rows.Add(row);
-            }
-
-            if (rows.Count > 0) sheets.Add((name, rows));
-        } while (reader.NextResult());
-
-        return sheets;
-    }
-
-    /// <summary>Column names the sheet may use, mapped to the one name the importer speaks.</summary>
-    private static readonly Dictionary<string, string[]> HeaderAliases = new(StringComparer.OrdinalIgnoreCase)
-    {
-        ["code"] = new[] { "CONSECUTIVO", "CODIGO", "CÓDIGO", "CODE", "ID", "PLACA" },
-        ["subcategory"] = new[] { "SUB CATEGORIA", "SUB CATEGORÍA", "SUBCATEGORIA", "CATEGORIA", "GRUPO" },
-        ["brand"] = new[] { "MARCA", "BRAND" },
-        ["reference"] = new[] { "REFERENCIA", "REFERENCE", "MODELO" },
-        ["description"] = new[] { "DESCRIPCION", "DESCRIPCIÓN", "DESCRIPTION", "NOMBRE", "ELEMENTO" },
-        ["serial"] = new[] { "SERIAL", "SERIE", "S/N" },
-        ["notes"] = new[] { "NOTAS", "NOTES", "OBSERVACIONES" },
-    };
-
-    private static Dictionary<string, string> HeaderMap(IReadOnlyDictionary<string, string> headerCells)
-    {
-        var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (column, text) in headerCells)
-        {
-            var normalized = Normalize(text);
-            foreach (var (field, aliases) in HeaderAliases)
-            {
-                if (map.ContainsKey(field)) continue;
-                if (aliases.Any(alias => Normalize(alias) == normalized))
-                {
-                    map[field] = column;
-                    break;
-                }
-            }
-
-            if (normalized.StartsWith("DIMENSION", StringComparison.Ordinal) && !map.ContainsKey("dimensions"))
-                map["dimensions"] = column;
-        }
-
-        return map;
-    }
-
-    private static RawRow MapCells(RawRow row, IReadOnlyDictionary<string, string> header,
-        IReadOnlyList<string> sourceHeader)
-    {
-        var cells = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var (field, column) in header)
-        {
-            if (row.Cells.TryGetValue(column, out var value)) cells[field] = value;
-        }
-
-        var raw = new Dictionary<string, string?>(StringComparer.Ordinal);
-        for (var column = 0; column < sourceHeader.Count; column++)
-            if (sourceHeader[column].Length > 0 && !raw.ContainsKey(sourceHeader[column]))
-                raw[sourceHeader[column]] = column < row.Columns.Count ? row.Columns[column] : null;
-        return row with { Cells = cells, Raw = raw };
-    }
-
-    /// <summary>Trim, collapse inner runs of spaces and drop the BOM some exports carry.</summary>
-    private static string Normalize(string? value)
-    {
-        if (string.IsNullOrWhiteSpace(value)) return string.Empty;
-        var trimmed = value.Trim().Trim('\uFEFF');
-        return Regex.Replace(trimmed, @"\s+", " ").ToUpperInvariant();
-    }
-
-    private static string Clean(string? value) => Normalize(value);
-
-    private static string? CleanOrNull(string? value)
-    {
-        var normalized = Normalize(value);
-        return normalized.Length == 0 ? null : normalized;
     }
 
     private async Task<IReadOnlyDictionary<string, string>> KnownBrandsAsync(int organizationId, CancellationToken cancellationToken)
@@ -854,7 +700,7 @@ public sealed class ItemImporter
         {
             if (string.IsNullOrWhiteSpace(row.Code) || row.Code == "Brand") continue;
             map[row.Code] = row.Code;
-            if (!string.IsNullOrWhiteSpace(row.Label)) map[Normalize(row.Label)] = row.Code;
+            if (!string.IsNullOrWhiteSpace(row.Label)) map[ImportSourceReader.Normalize(row.Label)] = row.Code;
         }
         return map;
     }
