@@ -13,8 +13,8 @@ public sealed class OrganizationController(ApplicationContext context) : Control
     [HttpGet]
     public async Task<IActionResult> Get(CancellationToken cancellationToken)
     {
-        var organizations = await context.Constants.IgnoreQueryFilters().AsNoTracking()
-            .Where(row => row.Group == "Organization" && row.TenantId == 0 && row.IsActive)
+        var organizations = await context.Constants.ForOrganization(0).AsNoTracking()
+            .Where(row => row.Group == "Organization" && row.IsActive)
             .OrderBy(row => row.Id).Select(row => new { id = row.Id, label = row.Label })
             .ToListAsync(cancellationToken);
         return Ok(organizations);

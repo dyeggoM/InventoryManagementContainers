@@ -65,8 +65,8 @@ public static class AuthSetup
         var org = principal.FindFirst("org")?.Value;
         if (!int.TryParse(org, System.Globalization.NumberStyles.None,
                 System.Globalization.CultureInfo.InvariantCulture, out var organizationId)
-            || !await db.Constants.IgnoreQueryFilters().AsNoTracking().AnyAsync(row =>
-                row.Id == organizationId && row.Group == "Organization" && row.TenantId == 0 && row.IsActive))
+            || !await db.Constants.ForOrganization(0).AsNoTracking().AnyAsync(row =>
+                row.Id == organizationId && row.Group == "Organization" && row.IsActive))
         {
             context.Fail("The organization is no longer active.");
             return;
@@ -90,10 +90,9 @@ public static class AuthSetup
         {
             var sessionId = principal.FindFirst("imp_sid")?.Value;
             // Token validation runs before HttpContext.User is populated; the filter cannot read org yet.
-            var live = !string.IsNullOrWhiteSpace(sessionId) && await db.ImpersonationSessions.IgnoreQueryFilters()
+            var live = !string.IsNullOrWhiteSpace(sessionId) && await db.ImpersonationSessions.ForOrganization(organizationId)
                 .AsNoTracking()
                 .AnyAsync(session => session.Id == sessionId
-                    && session.TenantId == organizationId
                     && session.ActorUserId == actorId
                     && session.EndedAtUtc == null
                     && session.ExpiresAtUtc > DateTime.UtcNow);

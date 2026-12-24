@@ -93,7 +93,7 @@ public class ItemController : BaseController<Item>
     private async Task<IActionResult> PutLocked(int id, Item data)
     {
         if (id != data.Id) return BadRequest();
-        var existing = await _context.Items.IgnoreQueryFilters().SingleOrDefaultAsync(item => item.Id == id && item.TenantId == _context.CurrentTenantId);
+        var existing = await _context.Items.ForOrganization(_context.CurrentTenantId).SingleOrDefaultAsync(item => item.Id == id);
         if (existing is null) return NotFound();
         // The repository updates scalar item fields, not the detached Attachments navigation.
         // Refuse it before writing any file; attachments are added through /api/attachment.
@@ -182,8 +182,8 @@ public class ItemController : BaseController<Item>
             }), attributes);
         }
 
-        var catalog = await _context.Constants.IgnoreQueryFilters().AsNoTracking()
-            .Where(row => row.TenantId == _context.CurrentTenantId && row.IsActive)
+        var catalog = await _context.Constants.ForOrganization(_context.CurrentTenantId).AsNoTracking()
+            .Where(row => row.IsActive)
             .Select(row => new { row.Code, row.Label, row.Group, row.ParentId })
             .ToListAsync();
         // Attributes are tenant-owned here: the seed copies the vocabulary into every organization.
@@ -307,8 +307,8 @@ public class ItemController : BaseController<Item>
         while (visited.Add(currentId))
         {
             if (itemId != 0 && currentId == itemId) return (true, false, true, parentLevel);
-            var parent = await _context.Items.IgnoreQueryFilters().AsNoTracking()
-                .Where(item => item.Id == currentId && item.TenantId == _context.CurrentTenantId)
+            var parent = await _context.Items.ForOrganization(_context.CurrentTenantId).AsNoTracking()
+                .Where(item => item.Id == currentId)
                 .Select(item => new { item.ParentId })
                 .SingleOrDefaultAsync();
             if (parent is null) return (false, false, false, parentLevel);
@@ -533,7 +533,7 @@ public class ItemController : BaseController<Item>
             // caller may see and move. The constraint that just fired has no organization filter, so
             // the diagnosis must not have one either: a child row of another organization (only
             // corruption produces one) would be filtered out here and turn the honest 409 into a 500.
-            var childCount = await _context.Items.IgnoreQueryFilters()
+            var childCount = await _context.Items.AcrossOrganizations()
                 .CountAsync(child => child.ParentId == id);
             if (childCount > 0) return ChildrenPreventDelete(childCount, possiblyFromAnotherOrganization: true);
             throw;
@@ -542,13 +542,13 @@ public class ItemController : BaseController<Item>
 
     private async Task<(IActionResult Response, string?[]? FilePaths)> DeleteLocked(int id)
     {
-        var item = await _context.Items.IgnoreQueryFilters().SingleOrDefaultAsync(row => row.Id == id && row.TenantId == _context.CurrentTenantId);
+        var item = await _context.Items.ForOrganization(_context.CurrentTenantId).SingleOrDefaultAsync(row => row.Id == id);
         if (item is null) return (NotFound(), null);
 
-        var attachments = await _context.Attachments.IgnoreQueryFilters()
-            .Where(attachment => attachment.ItemId == id && attachment.TenantId == _context.CurrentTenantId).ToListAsync();
-        var childCount = await _context.Items.IgnoreQueryFilters()
-            .CountAsync(child => child.ParentId == id && child.TenantId == _context.CurrentTenantId);
+        var attachments = await _context.Attachments.ForOrganization(_context.CurrentTenantId)
+            .Where(attachment => attachment.ItemId == id).ToListAsync();
+        var childCount = await _context.Items.ForOrganization(_context.CurrentTenantId)
+            .CountAsync(child => child.ParentId == id);
         if (childCount > 0) return (ChildrenPreventDelete(childCount), null);
         var actorId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
             ?? User.FindFirst("sub")?.Value;
@@ -652,10 +652,10 @@ public class ItemController : BaseController<Item>
 
         // The writer lock and its transaction belong to WithHierarchyWriteLock, exactly as they do
         // for every other route that reads the tree before writing it.
-        var idIsFree = !await _context.Items.IgnoreQueryFilters().AnyAsync(item => item.Id == id, cancellationToken);
+        var idIsFree = !await _context.Items.AcrossOrganizations().AnyAsync(item => item.Id == id, cancellationToken);
         var parentId = archive.ParentId;
-        if (parentId is not null && !await _context.Items.IgnoreQueryFilters()
-                .AnyAsync(item => item.Id == parentId.Value && item.TenantId == _context.CurrentTenantId, cancellationToken))
+        if (parentId is not null && !await _context.Items.ForOrganization(_context.CurrentTenantId)
+                .AnyAsync(item => item.Id == parentId.Value, cancellationToken))
             parentId = null;
         // The row was a leaf when it was archived, but its parent may have been moved deeper in the
         // meantime: restoring it must obey the same depth bound that create and update enforce.

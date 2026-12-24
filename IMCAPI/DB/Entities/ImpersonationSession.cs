@@ -8,7 +8,7 @@ namespace IMCAPI.DB.Entities;
 /// what the actor does afterwards. `ImpersonateStart`/`ImpersonateEnd` in the audit log point at the
 /// same id, so the two can be paired, and any row written while impersonating names it too.
 /// </summary>
-public sealed class ImpersonationSession
+public sealed class ImpersonationSession : ITenantScoped
 {
     /// <summary>Guid with no dashes: it travels in a claim and in the audit rows.</summary>
     public string Id { get; set; } = Guid.NewGuid().ToString("N");

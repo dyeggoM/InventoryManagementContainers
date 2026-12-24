@@ -224,8 +224,8 @@ public sealed class ImportController : ControllerBase
     {
         if (organizationId is null)
             return BadRequest(Problem("Missing organization", "Supply organizationId for this import."));
-        var exists = await _context.Constants.IgnoreQueryFilters().AnyAsync(row => row.Id == organizationId
-            && row.Group == "Organization" && row.TenantId == 0 && row.IsActive, cancellationToken);
+        var exists = await _context.Constants.ForOrganization(0).AnyAsync(row => row.Id == organizationId
+            && row.Group == "Organization" && row.IsActive, cancellationToken);
         if (!exists)
             return BadRequest(Problem("Unknown organization", "Select an active organization."));
         if (organizationId != _context.CurrentTenantId && !User.IsInRole("admin") && !User.IsInRole("superadmin"))

@@ -116,8 +116,8 @@ public sealed class AuthController : ControllerBase
         var user = await _users.FindByIdAsync(stored.UserId);
         var profile = user is null ? null : await _context.UserProfiles.SingleOrDefaultAsync(row => row.UserId == user.Id);
         if (user is null || profile is { IsActive: false }
-            || !await _context.Constants.IgnoreQueryFilters().AnyAsync(row => row.Id == stored.TenantId
-                && row.Group == "Organization" && row.TenantId == 0 && row.IsActive))
+            || !await _context.Constants.ForOrganization(0).AnyAsync(row => row.Id == stored.TenantId
+                && row.Group == "Organization" && row.IsActive))
         {
             stored.RevokedAtUtc = now;
             await _context.SaveChangesAsync();
@@ -153,12 +153,12 @@ public sealed class AuthController : ControllerBase
         // Switching changes the token: admin can write in the target too because roles are global.
         // UserOrganization membership enables per-organization read-only rights and replaces this boundary.
         if (!User.IsInRole("admin") && !User.IsInRole("superadmin")) return Forbid();
-        var next = await _context.Constants.IgnoreQueryFilters().AsNoTracking().SingleOrDefaultAsync(row =>
-            row.Id == request.OrganizationId && row.Group == "Organization" && row.TenantId == 0 && row.IsActive);
+        var next = await _context.Constants.ForOrganization(0).AsNoTracking().SingleOrDefaultAsync(row =>
+            row.Id == request.OrganizationId && row.Group == "Organization" && row.IsActive);
         if (next is null) return NotFound();
         var oldId = _context.CurrentTenantId;
-        var old = await _context.Constants.IgnoreQueryFilters().AsNoTracking()
-            .SingleOrDefaultAsync(row => row.Id == oldId && row.Group == "Organization" && row.TenantId == 0);
+        var old = await _context.Constants.ForOrganization(0).AsNoTracking()
+            .SingleOrDefaultAsync(row => row.Id == oldId && row.Group == "Organization");
         var userId = User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value ?? User.FindFirst("sub")?.Value;
         var user = userId is null ? null : await _users.FindByIdAsync(userId);
         if (user is null || !Request.Cookies.TryGetValue(RefreshCookie, out var refresh)) return Unauthorized();

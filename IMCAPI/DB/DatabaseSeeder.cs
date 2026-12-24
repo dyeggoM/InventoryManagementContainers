@@ -73,7 +73,7 @@ public static class DatabaseSeeder
     /// <summary>Seeds catalog definitions on a fresh database.</summary>
     public static bool SeedConfiguration(ApplicationContext context, string contentRootPath)
     {
-        if (context.Constants.IgnoreQueryFilters().Any(row => row.Group != "Organization")) return false;
+        if (context.Constants.AcrossOrganizations().Any(row => row.Group != "Organization")) return false;
         var seedPath = Path.Combine(contentRootPath, "DB", "Seed", "seed.sql");
         if (!File.Exists(seedPath)) return false;
         context.Database.ExecuteSqlRaw(File.ReadAllText(seedPath));

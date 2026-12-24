@@ -419,9 +419,9 @@ public sealed class ItemImporter
         var createdItems = 0;
         var skippedExisting = 0;
 
-        var roots = await _context.Items.IgnoreQueryFilters().Where(item => item.TenantId == organizationId && item.ParentId == null)
+        var roots = await _context.Items.ForOrganization(organizationId).Where(item => item.ParentId == null)
             .ToListAsync(cancellationToken);
-        var children = await _context.Items.IgnoreQueryFilters().Where(item => item.TenantId == organizationId && item.ParentId != null)
+        var children = await _context.Items.ForOrganization(organizationId).Where(item => item.ParentId != null)
             .ToListAsync(cancellationToken);
 
         foreach (var category in wanted.GroupBy(row => row.Category, StringComparer.Ordinal))
@@ -546,8 +546,7 @@ public sealed class ItemImporter
     /// <summary>Every (parent, name) already in the tree, so a nameless record is not created twice.</summary>
     private async Task<HashSet<(int?, string)>> ExistingPairsAsync(int organizationId, CancellationToken cancellationToken)
     {
-        var rows = await _context.Items.IgnoreQueryFilters()
-            .Where(item => item.TenantId == organizationId)
+        var rows = await _context.Items.ForOrganization(organizationId)
             .Select(item => new { item.ParentId, item.Label })
             .ToListAsync(cancellationToken);
         return rows.Select(row => (row.ParentId, Normalize(row.Label))).ToHashSet();
@@ -846,8 +845,8 @@ public sealed class ItemImporter
         // value — it is the shelf the values sit on, and it is the one row whose code names the
         // group. Keys are the code and the label, both normalized the way Clean normalizes file
         // values, and both resolve to the code stored data carries.
-        var rows = await _context.Constants.IgnoreQueryFilters().AsNoTracking()
-            .Where(row => row.TenantId == organizationId && row.IsActive && row.Group == "Brand")
+        var rows = await _context.Constants.ForOrganization(organizationId).AsNoTracking()
+            .Where(row => row.IsActive && row.Group == "Brand")
             .Select(row => new { row.Code, row.Label })
             .ToListAsync(cancellationToken);
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -866,8 +865,7 @@ public sealed class ItemImporter
     /// </summary>
     private async Task<HashSet<string>> ExistingCodesAsync(int organizationId, CancellationToken cancellationToken)
     {
-        var rows = await _context.Items.IgnoreQueryFilters()
-            .Where(item => item.TenantId == organizationId)
+        var rows = await _context.Items.ForOrganization(organizationId)
             .Select(item => new { item.Attributes })
             .ToListAsync(cancellationToken);
 

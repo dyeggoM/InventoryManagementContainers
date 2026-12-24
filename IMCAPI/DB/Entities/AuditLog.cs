@@ -1,6 +1,6 @@
 namespace IMCAPI.DB.Entities;
 
-public sealed class AuditLog
+public sealed class AuditLog : ITenantScoped
 {
     public int Id { get; set; }
     public int TenantId { get; set; }

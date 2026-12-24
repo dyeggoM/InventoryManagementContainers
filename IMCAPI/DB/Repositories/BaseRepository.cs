@@ -280,7 +280,7 @@ namespace IMCAPI.DB.Repositories
         /// </summary>
         private async Task<T?> FindDeletableRow(int id)
         {
-            var query = _entities.IgnoreQueryFilters().Where(row => row.Id == id);
+            var query = _entities.AcrossOrganizations().Where(row => row.Id == id);
             query = _context.IsSuperadmin
                 ? query.Where(row => row.TenantId == _context.CurrentTenantId || row.TenantId == 0)
                 : query.Where(row => row.TenantId == _context.CurrentTenantId);

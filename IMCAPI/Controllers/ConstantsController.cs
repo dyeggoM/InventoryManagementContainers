@@ -74,8 +74,8 @@ public class ConstantsController : BaseController<Constants>
         // The tenant the repository will stamp: the shared vocabulary lives at 0, everything else
         // in the caller's organization (BaseRepository.Add).
         var tenant = TenantScope.IsShared(data) ? 0 : _context.CurrentTenantId;
-        var existing = await _context.Constants.IgnoreQueryFilters()
-            .Where(row => row.TenantId == tenant && row.Group == data.Group)
+        var existing = await _context.Constants.ForOrganization(tenant)
+            .Where(row => row.Group == data.Group)
             .Select(row => new { row.Code, row.Label })
             .ToListAsync();
         var taken = existing.Select(row => row.Code).ToList();
@@ -172,7 +172,7 @@ public class ConstantsController : BaseController<Constants>
     [Authorize(Policy = "RequiereAdmin")]
     public override async Task<IActionResult> Delete(int id)
     {
-        var persisted = await _context.Constants.IgnoreQueryFilters().AsNoTracking()
+        var persisted = await _context.Constants.AcrossOrganizations().AsNoTracking()
             .Where(row => row.Id == id)
             .Select(row => new { row.TenantId, row.Group, row.Code, row.Label })
             .SingleOrDefaultAsync();
@@ -236,8 +236,8 @@ public class ConstantsController : BaseController<Constants>
         if (needles.Length == 0) return null;
         var attribute = code;
 
-        var itemRows = await _context.Items.IgnoreQueryFilters().AsNoTracking()
-            .Where(item => item.TenantId == tenantId && item.IsActive && item.Attributes != null
+        var itemRows = await _context.Items.ForOrganization(tenantId).AsNoTracking()
+            .Where(item => item.IsActive && item.Attributes != null
                 && needles.Any(needle => item.Attributes.Contains(needle)))
             .Select(item => item.Attributes)
             .ToListAsync();
@@ -299,7 +299,7 @@ public class ConstantsController : BaseController<Constants>
     {
         if (id != data.Id) return BadRequest();
 
-        var persisted = await _context.Constants.IgnoreQueryFilters().AsNoTracking()
+        var persisted = await _context.Constants.AcrossOrganizations().AsNoTracking()
             .Where(row => row.Id == id)
             .Select(row => new { row.TenantId, row.Group, row.Code })
             .SingleOrDefaultAsync();
@@ -317,8 +317,8 @@ public class ConstantsController : BaseController<Constants>
 
         // A rename may not take a label the group already carries: the (TenantId, Group, Label)
         // index would refuse it at the database, so the conflict comes before the write.
-        if (await _context.Constants.IgnoreQueryFilters()
-                .AnyAsync(row => row.TenantId == persisted.TenantId && row.Group == data.Group
+        if (await _context.Constants.ForOrganization(persisted.TenantId)
+                .AnyAsync(row => row.Group == data.Group
                     && row.Label == data.Label && row.Id != id))
             return Conflict(new ProblemDetails
             {
@@ -355,8 +355,8 @@ public class ConstantsController : BaseController<Constants>
             {
                 if (currentId == id)
                     return BadRequest("Un registro no puede ser padre de sí mismo ni de uno de sus descendientes.");
-                var parentId = await _context.Constants.IgnoreQueryFilters()
-                    .Where(x => x.Id == currentId && (x.TenantId == _context.CurrentTenantId || x.TenantId == 0))
+                var parentId = await _context.Constants.ForOrganizationIncludingShared(_context.CurrentTenantId)
+                    .Where(x => x.Id == currentId)
                     .Select(x => x.ParentId)
                     .SingleOrDefaultAsync();
                 if (parentId is not int nextId)
@@ -436,7 +436,7 @@ public class ConstantsController : BaseController<Constants>
     private async Task<IActionResult?> ValidateParent(int? parentId)
     {
         if (parentId is not int proposed) return null;
-        var parent = await _context.Constants.IgnoreQueryFilters().AsNoTracking()
+        var parent = await _context.Constants.AcrossOrganizations().AsNoTracking()
             .Where(row => row.Id == proposed)
             .Select(row => new { row.TenantId })
             .SingleOrDefaultAsync();

@@ -6,6 +6,19 @@ Every pull request, what it changed, and the commits that carried it. New entrie
 The feature list these add up to is in [FEATURES.md](FEATURES.md); what is still planned is in
 [ROADMAP.md](ROADMAP.md).
 
+## Pending — refactor/tenant-queries
+
+**Changed — turning the tenant filter off now says why.** `IgnoreQueryFilters()` appeared 34 times in 13 files:
+the one place where the boundary between organizations is applied by hand. Each call now goes through a named
+helper in `IMCAPI/DB/TenantQueries.cs` — `ForOrganization(tenantId)` for one organization including its deleted
+rows, `ForOrganizationIncludingShared` for the shared catalogue walk, `AcrossOrganizations` for the seed and the
+system tasks that genuinely cross boundaries. 24, 1 and 9 calls, each chosen for its intent rather than swapped
+blindly.
+
+**Added — a test that refuses the next bare call.** `TenantQueryGuardTests` scans `IMCAPI/**` and fails naming
+`path:line` if `IgnoreQueryFilters()` appears outside the helper file, so the boundary cannot be turned off in
+silence again. 323 API tests unchanged and green.
+
 ## Pending — feat/catalogue-codes
 
 **La aplicación habla español.** Toda la interfaz está en español: el inventario, el editor de ítem, los
