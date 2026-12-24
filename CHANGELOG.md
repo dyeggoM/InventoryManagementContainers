@@ -6,6 +6,21 @@ Every pull request, what it changed, and the commits that carried it. New entrie
 The feature list these add up to is in [FEATURES.md](FEATURES.md); what is still planned is in
 [ROADMAP.md](ROADMAP.md).
 
+## Pending — feat/plain-http-config
+
+**Added — an explicit way to run Production over plain HTTP on a LAN.** `Auth:AllowPlainHttp`
+(`AUTH_ALLOW_PLAIN_HTTP`) makes the refresh cookie's `Secure` flag follow the request scheme and skips the
+HTTPS redirect, so a LAN deployment without TLS keeps its session refresh working. Default stays `false`:
+Production without the flag sets `Secure` as before, and with the flag it logs a startup warning saying the
+session cookie travels without `Secure`. The value is read leniently (`true/1/yes/on`, `false/0/no/off`,
+case-insensitive, blank falls through to the other source); a value it does not recognise is treated as
+`false` and named in a boot warning in every environment. Tests: cookie stays `Secure` without the flag, loses
+it and refresh still rotates with it, refresh without a cookie still `401`, each true/false spelling, blank
+and unrecognised values.
+
+**Added — `docs/VM_DEPLOY.md`** describing the VM at `192.168.0.173`: what runs where, the env file, the
+nginx site and the `imc-deploy.timer` that pulls `main` every minute.
+
 ## Pending — chore/no-comments
 
 **Changed — no comments in the code.** The repo adopted the `no-comments` policy: 2,766 comments across 170

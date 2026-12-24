@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 
 namespace IMCAPI.Controllers;
 
@@ -19,18 +20,20 @@ public sealed class AuthController : ControllerBase
     private readonly ApplicationContext _context;
     private readonly AuthTokenService _tokens;
     private readonly IHostEnvironment _environment;
+    private readonly bool _allowPlainHttp;
     private readonly AuditLogWriter _audit;
     private readonly TenantScope _tenant;
 
     public AuthController(SignInManager<IdentityUser> signIn, UserManager<IdentityUser> users,
         ApplicationContext context, AuthTokenService tokens, IHostEnvironment environment, AuditLogWriter audit,
-        TenantScope tenant)
+        TenantScope tenant, IConfiguration configuration)
     {
         _signIn = signIn;
         _users = users;
         _context = context;
         _tokens = tokens;
         _environment = environment;
+        _allowPlainHttp = Startup.AuthSetup.AllowsPlainHttp(configuration);
         _audit = audit;
         _tenant = tenant;
     }
@@ -257,10 +260,10 @@ public sealed class AuthController : ControllerBase
     }
 
     private void SetRefreshCookie(string token, DateTime expires) => Response.Cookies.Append(RefreshCookie, token,
-        new CookieOptions { HttpOnly = true, Secure = Request.IsHttps || !_environment.IsDevelopment(), SameSite = SameSiteMode.Lax, Path = "/api/auth", Expires = expires });
+        new CookieOptions { HttpOnly = true, Secure = Request.IsHttps || !_allowPlainHttp && !_environment.IsDevelopment(), SameSite = SameSiteMode.Lax, Path = "/api/auth", Expires = expires });
 
     private void DeleteRefreshCookie() => Response.Cookies.Delete(RefreshCookie,
-        new CookieOptions { HttpOnly = true, Secure = Request.IsHttps || !_environment.IsDevelopment(), SameSite = SameSiteMode.Lax, Path = "/api/auth" });
+        new CookieOptions { HttpOnly = true, Secure = Request.IsHttps || !_allowPlainHttp && !_environment.IsDevelopment(), SameSite = SameSiteMode.Lax, Path = "/api/auth" });
 
     public sealed record LoginRequest(string Email, string Password);
     public sealed record SwitchOrganizationRequest(int OrganizationId);

@@ -25,5 +25,18 @@ public static class BootWarnings
                 "before this leaves a dev box.",
                 allowAnyOrigin ? "CORS:AllowedCors is '*'" : "Development");
         }
+        var plainHttp = AuthSetup.ReadPlainHttp(app.Configuration);
+        if (plainHttp.Unrecognized)
+        {
+            app.Logger.LogWarning(
+                "Auth:AllowPlainHttp value '{Value}' from {Source} was not understood (expected true/1/yes/on or false/0/no/off); it is treated as false.",
+                plainHttp.Raw, plainHttp.Source);
+        }
+        if (plainHttp.Allowed && !app.Environment.IsDevelopment())
+        {
+            app.Logger.LogWarning(
+                "Auth:AllowPlainHttp is TRUE: session cookies travel without the Secure flag over plain HTTP. " +
+                "Intended for LAN-only deployments without TLS.");
+        }
     }
 }
