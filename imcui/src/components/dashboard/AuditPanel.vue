@@ -1,6 +1,4 @@
 <template>
-  <!-- The panel is Spanish and inherits it from the document; not one label here needs a mark of
-       its own. -->
   <div class="audit-panel">
     <div class="row items-center q-gutter-sm q-mb-md">
       <div class="text-subtitle1 text-weight-medium">Auditoría</div>
@@ -42,7 +40,6 @@
       <div :class="$q.screen.lt.sm ? 'full-width' : 'col-12 col-sm-6 col-md-2'">
         <q-input v-model="filters.to" dense outlined label="Hasta" type="date" clearable />
       </div>
-      <!-- The buttons take a row of their own on a phone instead of squeezing into the last column. -->
       <div
         class="filter-actions row items-center"
         :class="
@@ -97,10 +94,6 @@
       </template>
     </q-table>
 
-    <!-- Below `sm`: action and entity on the first line, who and when on the second; the whole card
-         opens the before/after viewer, so the tap target is the row itself and not a small button.
-         `full-width` is load-bearing: the card is a flex item of a column and would otherwise take
-         its min-content width, which one long entity id pushes past the phone's screen. -->
     <div v-else class="audit-cards column q-gutter-sm">
       <q-card
         v-for="entry in rows"
@@ -159,9 +152,6 @@
       />
     </div>
 
-    <!-- Before / after of one change: the audit trail is only useful if it can be read. The card
-         is teleported to `<body>`, which is inside the Spanish document, so it inherits the
-         language like the panel it was opened from. -->
     <q-dialog v-model="showDetail">
       <q-card class="detail-card">
         <q-card-section class="row items-center">
@@ -201,10 +191,7 @@ import { auditService, auditToCsv, formatAuditPayload, type AuditEntry } from '@
 import { formatTimestamp } from '@services/utilities';
 
 const rows = ref<AuditEntry[]>([]);
-// The API answers `total` on the first page; a later page may leave it out, and that must not turn
-// the pager into "page 2 of 1". Unknown is kept as null and the footer simply omits the count.
 const total = ref<number | null>(null);
-/** The server's own answer to "is there another page", which needs no total. */
 const hasMore = ref<boolean | null>(null);
 const page = ref(1);
 const pageSize = ref(25);
@@ -290,7 +277,6 @@ function openEntry(entry: AuditEntry): void {
 
 function exportCsv(): void {
   const csv = auditToCsv(rows.value);
-  // A Blob and an object URL: no server round-trip, and the file is exactly what the table shows.
   const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');

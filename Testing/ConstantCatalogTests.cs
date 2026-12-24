@@ -13,12 +13,6 @@ using IMCAPI.Services;
 
 namespace Testing;
 
-/// <summary>
-/// The code/label contract end to end: <c>Constants.Code</c> is the stable identity the stored item
-/// data and the API key on; <c>Label</c> is display text and may be renamed or translated without
-/// touching a single stored item. Renaming a label, refusing an unknown code and the two migration
-/// routes (fresh seed and upgraded database) are what prove the design.
-/// </summary>
 [NonParallelizable]
 [TestFixture]
 public sealed class ConstantCatalogTests : ApiTestBase
@@ -35,7 +29,6 @@ public sealed class ConstantCatalogTests : ApiTestBase
     [Test]
     public async Task RenamingTheLabelDoesNotBreakTheStoredItems()
     {
-        // The item is created while the label still reads "Marca": the request speaks codes.
         var created = await Client.PostAsJsonAsync("/api/item", new
         {
             label = "BOSCH DE PRUEBA", icon = "", parentId = (int?)null,
@@ -53,13 +46,11 @@ public sealed class ConstantCatalogTests : ApiTestBase
         });
         Assert.That(rename.StatusCode, Is.EqualTo(HttpStatusCode.NoContent), await rename.Content.ReadAsStringAsync());
 
-        // The stored attributes still carry the code as the key, and the item reads back untouched.
         var read = await Client.GetFromJsonAsync<JsonElement>("/api/item", Json);
         var panel = read.GetProperty("panels").EnumerateArray()
             .Single(item => item.GetProperty("id").GetInt32() == itemId);
         Assert.That(panel.GetProperty("attributes").GetString(), Is.EqualTo("{\"Brand\":\"DW\",\"Type\":\"Instrument\"}"));
 
-        // The catalogue answers code and label: the identity survived the rename, the display text is the new one.
         var catalogue = await Client.GetFromJsonAsync<JsonElement>("/api/constants", Json);
         var brand = catalogue.GetProperty("panels").EnumerateArray()
             .Single(row => row.GetProperty("code").GetString() == "Brand" && row.GetProperty("group").GetString() == "Attribute");
@@ -81,7 +72,6 @@ public sealed class ConstantCatalogTests : ApiTestBase
         Assert.That(await post.Content.ReadAsStringAsync(), Does.Contain("NoExiste"));
         Assert.That(await CountItems(), Is.EqualTo(before), "the refused item was not written");
 
-        // A free value where the catalogue rules is the same refusal on update.
         var itemId = await CreateItem("ITEM CON ATRIBUTO");
         var read = await Client.GetFromJsonAsync<JsonElement>("/api/item", Json);
         var before_ = read.GetProperty("panels").EnumerateArray()
@@ -144,7 +134,6 @@ public sealed class ConstantCatalogTests : ApiTestBase
         var id = created.GetProperty("id").GetInt32();
         Assert.That(created.GetProperty("code").GetString(), Is.EqualTo("Fabricante de Prueba"));
 
-        // A rename never moves the code.
         var rename = await Client.PutAsJsonAsync($"/api/constants/{id}", new
         {
             id, group = "Brand", label = "Marca Renombrada", icon = "", description = "",
@@ -187,7 +176,6 @@ public sealed class ConstantCatalogTests : ApiTestBase
 
             foreach (var tenant in new[] { Persona, 900002, 900003 })
             {
-                // Codes stay in their former form; the label is the Spanish display text.
                 var marshall = db.Constants.IgnoreQueryFilters().Single(row => row.TenantId == tenant
                     && row.Group == "Attribute" && row.Code == "Brand");
                 Assert.That(marshall.Label, Is.EqualTo("Marca"));
@@ -229,8 +217,6 @@ public sealed class ConstantCatalogTests : ApiTestBase
             var contentRoot = Factory.Services.GetRequiredService<IWebHostEnvironment>().ContentRootPath;
             Assert.That(DatabaseSeeder.SeedConfiguration(db, contentRoot), Is.True,
                 "the pre-code schema still seeds: seed.sql writes no Code column");
-            // Counted, not materialized: the pre-migration schema has no Code column, so any query
-            // that asks EF for the entity's columns would reach for one the table does not have.
             Assert.That(db.Constants.IgnoreQueryFilters().Count(row => row.Group == "Attribute" && row.Label == "Brand"),
                 Is.EqualTo(3), "the pre-code database carries the former labels, one per organization");
 
@@ -248,7 +234,6 @@ public sealed class ConstantCatalogTests : ApiTestBase
                 WHERE "Code" != '' GROUP BY TenantId, "Group", "Code" HAVING COUNT(*) > 1)
                 """).Single(), Is.Zero, "no two rows share an identity within a group");
 
-            // The rewind leaves the labels the earlier migrations know: the Down un-translates.
             migrator.Migrate(previous);
             Assert.That(db.Constants.IgnoreQueryFilters().Count(row => row.Group == "Attribute" && row.Label == "Brand"),
                 Is.EqualTo(3));

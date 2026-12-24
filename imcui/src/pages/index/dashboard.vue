@@ -24,13 +24,9 @@
         active-color="primary"
         indicator-color="primary"
       >
-        <!-- Each tab follows the policy of the endpoint behind it, not the route it sits on. -->
         <q-tab v-if="auth.isSuperadmin" name="users" icon="group" label="Usuarios" />
         <q-tab v-if="auth.isSuperadmin" name="audit" icon="history" label="Auditoría" />
         <q-tab v-if="auth.isSuperadmin" name="archive" icon="restore_from_trash" label="Archivo" />
-        <!-- The import writes the tree, so it is an admin screen: an operador and a lector read. -->
-        <!-- On a phone the five tabs only fit with the short label; the full name stays in the
-             accessible label, so a screen reader hears the same thing on both sizes. -->
         <q-tab
           v-if="canImport"
           name="import"
@@ -80,16 +76,9 @@ import { useAuthStore } from '../../stores/auth-store';
 
 const auth = useAuthStore();
 
-/** Reading a spreadsheet into the tree is an admin write: superadmin and admin, never a lector. */
 const canImport = computed(() => auth.isAdmin);
-/** The endpoint takes any signed-in role and enforces the hierarchy itself; a lector cannot reach
- *  this page at all, so the picker is for superadmin and admin. */
 const canImpersonate = computed(() => auth.isAdmin);
 
-/**
- * Open on a tab this account can actually see: an admin has no users panel, and landing on a tab
- * that is hidden would leave an empty card.
- */
 const tab = ref(auth.isSuperadmin ? 'users' : 'import');
 
 const subtitle = computed(() =>

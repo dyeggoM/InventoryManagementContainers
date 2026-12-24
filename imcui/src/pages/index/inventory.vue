@@ -52,11 +52,6 @@
       </template>
     </item-editor>
 
-    <!--
-      A set's pieces are its children: the tree already counts them, this is where they are chosen.
-      Shown only for a set, because on any other item a child is a sub-item and the action for that
-      is "Añadir ítem hijo" in the details header.
-    -->
     <set-pieces
       v-if="isSet && treeItem.id > 0"
       :pieces="pieces"
@@ -99,12 +94,9 @@ import { attributeRows, attributesJson, blankRows, readAttributeMap } from '@ser
 const feedback = useFeedback();
 const auth = useAuthStore();
 
-// A lector reads; an operador writes. A superadmin impersonating somebody writes nothing.
 const canWrite = computed(() => auth.canWrite);
 
 const attributes = ref<Attributes[]>([]);
-// The attribute half of Configuration is shared with the import's row correction, so it is read
-// through one composable instead of two copies of the same rules.
 const {
   attributes: attributeEntries,
   lists: attributeLists,
@@ -116,15 +108,11 @@ const {
 } = useAttributeCatalogue({
   onRefreshError: (error) => feedback.error(error, 'No se pudieron cargar las constantes'),
 });
-/** The keys an item stores, in Configuration's order. The labels never reach the payload. */
 const attributeCodes = computed(() => attributeEntries.value.map((entry) => entry.code));
-/** The attachment types, code + label: the select shows a label and the record keeps the code. */
 const attachmentTypes = ref<CatalogueEntry[]>([]);
-/** The type that opens the camera, by code: its label in Configuration can read «Foto». */
 const PHOTO_TYPE_CODE = 'Photo';
 const attachments = ref<AttachmentRow[]>([]);
 
-// Only an admin and a superadmin may write Configuration, and never while impersonating.
 const canManageConfiguration = computed(() => auth.canManageConfiguration);
 
 const blank = (): Item => ({
@@ -142,14 +130,9 @@ function blankAttributes(): Attributes[] {
   return blankRows(attributeCodes.value);
 }
 
-/**
- * The rows an entry produces, keyed by the codes it stores: the round trip through the form cannot
- * touch a key, so a label translated in Configuration leaves the record exactly as it was.
- */
 function rowsFrom(raw: string | null | undefined): Attributes[] {
   const { rows, malformed } = attributeRows(raw, attributeCodes.value);
   if (malformed) {
-    // Rows written before the serializer existed can hold invalid JSON; the form must still open.
     feedback.error('Este ítem tiene atributos mal formados; se reiniciaron en el formulario.');
   }
   return rows;
@@ -186,7 +169,6 @@ const {
   emptyMessage: 'Todavía no hay ítems',
   deleteHint: 'Sus adjuntos se eliminan con él.',
   splitter: 34,
-  // The entry alone does not describe the form: the attributes and the attachment rows live here.
   dirtySnapshot: (entry) =>
     JSON.stringify({
       entry,
@@ -209,7 +191,6 @@ const {
   },
   onDuplicate: (source) => {
     attributes.value = rowsFrom(source.attributes);
-    // Files are not copied: the new record points at nothing until it is given its own.
     attachments.value = [];
   },
   onReset: () => {
@@ -229,8 +210,6 @@ const {
     return null;
   },
   beforeSave: (entry) => {
-    // Attachments live in their own table now: a JSON payload must not carry megabytes of base64
-    // for a photo that is written to disk as a file.
     entry.attachments = [];
   },
   afterSave: async (id) => {
@@ -243,47 +222,31 @@ const {
       try {
         await attachmentsService.upload(id, file, row.type ?? null);
       } catch (error) {
-        // One bad file must not lose the record that was just saved.
         feedback.error(error, `No se pudo subir ${row.fileName || 'el archivo'}`);
       }
     }
   },
 });
 
-/**
- * The attribute that makes an item a set, and the value that says so. Both are **codes**: the
- * labels in Configuration can read «Tipo» and «Conjunto» and nothing here notices.
- */
 const TYPE_ATTRIBUTE_CODE = 'Type';
 const SET_VALUE_CODE = 'Set';
 
-/** The Type attribute of the record in the form, which is what tells a set from any other item. */
 const isSet = computed(
   () =>
     attributeValue(treeItem.value.attributes, TYPE_ATTRIBUTE_CODE).trim().toLowerCase() ===
     SET_VALUE_CODE.toLowerCase(),
 );
 
-/**
- * The pieces come from the tree and not from the form's copy of the node: attaching one reloads the
- * tree, and reading it there is what keeps this list, the count badge and the form from disagreeing.
- */
 const pieces = computed(() => {
   const id = treeItem.value.id;
   if (id <= 0) return [];
   return itemsService.findItem(tree.value, id)?.children ?? [];
 });
 
-/** The items this set may take: the tree's roots, minus the set itself. */
 const candidates = computed(() => itemsService.rootCandidates(tree.value, treeItem.value.id));
 
 const piecesBusy = ref(false);
 
-/**
- * A set is created as one. Until now it took "new item" and then finding `Type` among the
- * attributes; here the name is the only question, the attribute is written with the record, and the
- * new node opens selected so its pieces are one tap away.
- */
 async function createSet() {
   const label = await feedback.prompt(
     'Nuevo conjunto',
@@ -299,11 +262,9 @@ async function createSet() {
     const created = await itemsService.create({
       ...blank(),
       label,
-      // The record stores the code of the value, never its label.
       attributes: JSON.stringify({ [TYPE_ATTRIBUTE_CODE]: SET_VALUE_CODE }),
     });
     await loadData();
-    // The list and the panels are the server's answer, so the new node is found there, not here.
     const node =
       (created?.id ? itemsService.findItem(tree.value, created.id) : undefined) ??
       tree.value.find((candidate) => candidate.label === label);
@@ -319,7 +280,6 @@ async function createSet() {
   }
 }
 
-/** Attaches the picked items in one call, then reloads so the tree's count follows. */
 async function attachPieces(ids: number[]) {
   const setId = treeItem.value.id;
   if (setId <= 0 || ids.length === 0) return;
@@ -336,7 +296,6 @@ async function attachPieces(ids: number[]) {
   }
 }
 
-/** Detaches one piece: it leaves the set and stays in the inventory. */
 async function removePiece(childId: number) {
   const setId = treeItem.value.id;
   if (setId <= 0 || childId <= 0) return;
@@ -353,11 +312,6 @@ async function removePiece(childId: number) {
   }
 }
 
-/**
- * Reads what the form is built from: the attribute catalogue — shared with the import's row
- * correction, which edits an item with the same fields — and the attachment types, which only this
- * screen needs.
- */
 async function loadConstants() {
   try {
     const [, attachmentTypeRows] = await Promise.all([
@@ -365,8 +319,6 @@ async function loadConstants() {
       constantsService.getByGroup('AttachmentType'),
     ]);
     attachmentTypes.value = (attachmentTypeRows ?? []).map(entryOf);
-    // The catalogue names the rows of a blank item; a later refresh (a value added from the form)
-    // must not go through here, or it would wipe what the user already typed.
     attributes.value = blankAttributes();
   } catch (error) {
     feedback.error(error, 'No se pudieron cargar las constantes');
@@ -374,7 +326,6 @@ async function loadConstants() {
 }
 
 onMounted(async () => {
-  // Constants first: the attribute form is built from them, and selecting a node needs them.
   await loadConstants();
   await loadData();
 });
@@ -387,7 +338,6 @@ async function loadAttachments(id: number) {
   }
 }
 
-/** One attribute of a record, by code, for the decisions this page makes outside the form. */
 function attributeValue(raw: string | null | undefined, code: string): string {
   return readAttributeMap(raw)?.[code] ?? '';
 }
@@ -396,8 +346,6 @@ function addAttachment() {
   attachments.value.push({
     id: 0,
     itemId: treeItem.value.id,
-    // Photos are the common case on a phone, and the type decides which picker opens. The default
-    // is the type's code: «Foto» in Configuration would still store `Photo`.
     type: attachmentTypes.value.some((entry) => entry.code === PHOTO_TYPE_CODE)
       ? PHOTO_TYPE_CODE
       : null,
@@ -431,7 +379,6 @@ async function removeAttachment(index: number) {
 watch(
   attributes,
   () => {
-    // The payload is built from codes, so a label translated in Configuration moves nothing here.
     treeItem.value.attributes = attributesJson(attributes.value);
   },
   { deep: true },

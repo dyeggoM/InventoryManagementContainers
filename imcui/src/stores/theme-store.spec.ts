@@ -3,19 +3,12 @@ import { createPinia, setActivePinia } from 'pinia';
 import { Dark } from 'quasar';
 import { useThemeStore } from './theme-store';
 
-/**
- * The store's whole job is to decide *which* mode Quasar applies, so every test asserts both halves:
- * the choice it holds and the call that reaches Quasar's Dark plugin. The suite resolves Quasar's
- * client build (vitest.config.ts) and answers `matchMedia` with "light" (test-setup.ts), which is
- * why `body--dark`/`body--light` and `Dark.isActive` are assertable here.
- */
 const THEME_KEY = 'imc_theme';
 
 describe('theme store', () => {
   beforeEach(() => {
     localStorage.clear();
     setActivePinia(createPinia());
-    // Every test starts from a known mode: the previous one may have left the body dark.
     Dark.set(false);
   });
 
@@ -26,7 +19,6 @@ describe('theme store', () => {
 
     expect(store.mode).toBe('auto');
     expect(set).toHaveBeenCalledWith('auto');
-    // Nothing was stored: nobody has chosen anything yet, so the OS keeps deciding.
     expect(localStorage.getItem(THEME_KEY)).toBeNull();
 
     set.mockRestore();
@@ -84,7 +76,6 @@ describe('theme store', () => {
     expect(store.isDark).toBe(false);
 
     store.setMode('auto');
-    // Not forced any more: Quasar holds "auto" and its own answer is what the store reports.
     expect(Dark.mode).toBe('auto');
     expect(store.isDark).toBe(Dark.isActive);
   });

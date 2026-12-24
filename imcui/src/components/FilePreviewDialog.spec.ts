@@ -3,8 +3,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils';
 import FilePreviewDialog from './FilePreviewDialog.vue';
 
-// The dialog's job is when it fetches and what it renders, so the service is replaced and the calls
-// are asserted directly.
 const mocks = vi.hoisted(() => ({ fetchFile: vi.fn() }));
 
 vi.mock('@services/attachment', () => ({
@@ -152,7 +150,6 @@ describe('FilePreviewDialog', () => {
     expect(wrapper.text()).toContain('kick.png');
     expect(wrapper.text()).toContain('Photo');
 
-    // Closing drops the bytes; opening again fetches them a second time.
     await wrapper.setProps({ modelValue: false });
     await wrapper.setProps({ modelValue: true });
     await flushPromises();
@@ -185,7 +182,6 @@ describe('FilePreviewDialog', () => {
   });
 
   it('falls back to the stored name when the server cannot label the bytes', async () => {
-    // AttachmentStorage answers application/octet-stream for an extension it does not map.
     mocks.fetchFile.mockResolvedValue(new Blob(['heic'], { type: 'application/octet-stream' }));
     const wrapper = mountDialog({ fileName: 'PHOTO.HEIC', type: 'Photo' });
 
@@ -210,7 +206,6 @@ describe('FilePreviewDialog', () => {
     expect(
       wrapper.findAllComponents({ name: 'QBtn' }).some((b) => b.props('label') === 'Descargar'),
     ).toBe(true);
-    // The toolbar keeps the same action reachable for a rendered file too.
     expect(wrapper.find('[aria-label="Descargar"]').exists()).toBe(true);
   });
 

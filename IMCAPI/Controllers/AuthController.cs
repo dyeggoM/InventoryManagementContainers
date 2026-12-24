@@ -93,9 +93,6 @@ public sealed class AuthController : ControllerBase
         if (stored?.RevokedAtUtc is not null && stored.ReplacedByTokenHash is not null)
         {
             var previousUser = await _users.FindByIdAsync(stored.UserId);
-            // Presenting a retired token means the cookie was copied somewhere. Auditing the reuse
-            // while leaving the replacement alive gives the audit trail a confession nobody acts on:
-            // only this organization's live chain dies; independent organization sessions survive.
             var family = await _context.RefreshTokens
                 .Where(token => token.UserId == stored.UserId && token.TenantId == stored.TenantId
                     && token.RevokedAtUtc == null)
@@ -150,8 +147,6 @@ public sealed class AuthController : ControllerBase
     public async Task<IActionResult> SwitchOrganization(SwitchOrganizationRequest request)
     {
         if (User.HasClaim(claim => claim.Type == "act")) return Forbid();
-        // Switching changes the token: admin can write in the target too because roles are global.
-        // UserOrganization membership enables per-organization read-only rights and replaces this boundary.
         if (!User.IsInRole("admin") && !User.IsInRole("superadmin")) return Forbid();
         var next = await _context.Constants.ForOrganization(0).AsNoTracking().SingleOrDefaultAsync(row =>
             row.Id == request.OrganizationId && row.Group == "Organization" && row.IsActive);
@@ -173,14 +168,13 @@ public sealed class AuthController : ControllerBase
         var closed = await _context.RefreshTokens
             .Where(token => token.Id == stored.Id && token.RevokedAtUtc == null)
             .ExecuteUpdateAsync(setters => setters.SetProperty(token => token.RevokedAtUtc, now));
-        if (closed == 0) return Unauthorized(); // Another request already rotated this chain.
+        if (closed == 0) return Unauthorized();
         stored.ReplacedByTokenHash = hash;
         _context.RefreshTokens.Add(new RefreshToken
         {
             TenantId = next.Id, UserId = user.Id, TokenHash = hash,
             CreatedAtUtc = now, ExpiresAtUtc = now.AddDays(7)
         });
-        // Persist the rotation before auditing it: a future audit change cannot strand the new cookie.
         await _context.SaveChangesAsync();
         var beforeJson = System.Text.Json.JsonSerializer.Serialize(new { id = oldId, label = old?.Label });
         var afterJson = System.Text.Json.JsonSerializer.Serialize(new { id = next.Id, label = next.Label });
@@ -188,7 +182,6 @@ public sealed class AuthController : ControllerBase
             beforeJson: beforeJson, afterJson: afterJson);
         if (next.Id != oldId)
         {
-            // Both trails need the same departure/arrival: the old token alone would log only the exit.
             using (_tenant.SetWriteTenant(next.Id))
                 await _audit.WriteAsync(AuditActions.OrganizationSwitch, "Organization", next.Id.ToString(), user.Id, user.Email,
                     beforeJson: beforeJson, afterJson: afterJson);
@@ -222,16 +215,6 @@ public sealed class AuthController : ControllerBase
         return NoContent();
     }
 
-    /// <summary>
-    /// Ends the borrow. Two separate things happen here, and they are deliberately not the same:
-    ///
-    /// - the session row is closed, which is what makes the borrowed token stop working immediately
-    ///   (the middleware rejects a token whose <c>imp_sid</c> is not live) and is idempotent-safe: a
-    ///   borrow can only be ended once;
-    /// - the actor's own token is handed back **only** with proof that the caller is the actor's
-    ///   session (the refresh cookie, hashed and live). Without that proof the borrow is still closed
-    ///   and the answer is 204 — a client that lost its cookie is logged out, never upgraded.
-    /// </summary>
     [Authorize]
     [HttpPost("stop-impersonation")]
     public async Task<IActionResult> StopImpersonation(CancellationToken cancellationToken)
@@ -248,9 +231,6 @@ public sealed class AuthController : ControllerBase
         var profile = await _context.UserProfiles.AsNoTracking().SingleOrDefaultAsync(row => row.UserId == actorId, cancellationToken);
         if (profile is { IsActive: false }) return Forbid();
 
-        // Closing the borrow is one conditional statement, not a read followed by a write: two stops
-        // arriving together (a double click, a retry, two tabs) both used to see it open, and both
-        // wrote an ImpersonateEnd for the same borrow. The database decides who closes it.
         var ended = await _context.ImpersonationSessions
             .Where(row => row.Id == sessionId && row.ActorUserId == actorId && row.EndedAtUtc == null)
             .ExecuteUpdateAsync(setters => setters
@@ -263,8 +243,6 @@ public sealed class AuthController : ControllerBase
                 new { role = targetRole, impersonation_session = sessionId }),
             impersonationSessionId: sessionId);
 
-        // The proof of being the actor: their own refresh cookie, alive and unrevoked. A holder of the
-        // borrowed token alone has nothing to show here, which is the whole point.
         if (!Request.Cookies.TryGetValue(RefreshCookie, out var actorRefresh) || string.IsNullOrWhiteSpace(actorRefresh))
             return NoContent();
         var actorHash = AuthTokenService.HashRefreshToken(actorRefresh);

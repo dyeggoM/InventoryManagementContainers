@@ -15,7 +15,6 @@
       />
     </div>
 
-    <!-- The route does not exist yet: say so, loudly, instead of showing an empty table. -->
     <q-banner v-if="pending" dense class="bg-orange-1 text-orange-10 q-mb-md">
       <template v-slot:avatar><q-icon name="construction" /></template>
       API pendiente: <code>GET /api/users</code> todavía no responde en esta API. La pantalla está
@@ -110,9 +109,6 @@
       </template>
     </q-table>
 
-    <!-- Below `sm` the five columns do not fit: the same row, as a card with its actions in reach.
-         `full-width` is load-bearing: a flex item of a column takes its min-content width, so one
-         long address would push the card — and its actions — past the right of the screen. -->
     <div v-else class="users-cards column q-gutter-sm">
       <q-card v-for="user in users" :key="user.id" flat bordered class="user-card full-width">
         <q-card-section class="q-py-sm">
@@ -335,8 +331,6 @@ const resetError = ref<string | null>(null);
 const resetTarget = ref<ManagedUser | null>(null);
 const resetDraft = ref('');
 
-// The API generates a password when the caller does not supply one and answers it exactly once:
-// it is kept in memory only, and the dialog is the only place it is ever shown.
 const showPassword = ref(false);
 const passwordValue = ref('');
 const passwordFor = ref('');
@@ -390,7 +384,6 @@ async function create(): Promise<void> {
     const created = await usersService.create({
       email,
       roles: [draft.role],
-      // An empty field is not an empty password: it means "let the API generate a temporary one".
       ...(draft.password ? { password: draft.password } : {}),
     });
     showCreate.value = false;
@@ -444,7 +437,6 @@ async function copyPassword(): Promise<void> {
     await navigator.clipboard?.writeText(passwordValue.value);
     copied.value = true;
   } catch {
-    // No clipboard permission (or no clipboard at all): the value stays on screen to copy by hand.
     copied.value = false;
   }
 }
@@ -460,7 +452,6 @@ async function changeRoles(user: ManagedUser, roles: string[]): Promise<void> {
   errorMessage.value = null;
   try {
     const updated = await usersService.updateRoles(user.id, roles as Role[]);
-    // The API is the authority on the resulting role set; fall back to what was sent.
     user.roles = updated?.roles ?? (roles as Role[]);
   } catch (error) {
     errorMessage.value = isApiPending(error)

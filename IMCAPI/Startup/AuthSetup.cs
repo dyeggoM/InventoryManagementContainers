@@ -14,10 +14,6 @@ public static class AuthSetup
         var jwtKey = builder.Configuration["Auth:Jwt:Key"] ?? Environment.GetEnvironmentVariable("AUTH_JWT_KEY")
             ?? throw new InvalidOperationException("Configure Auth:Jwt:Key or AUTH_JWT_KEY.");
 
-        // The key that `scripts/dev-lan.sh` used to ship as a constant is in every clone of this
-        // repository, so anyone who can read it and reach the API can mint a superadmin token.
-        // Development may keep using its own key, but it is generated per machine now — a
-        // deployment that answers with the published one is a mistake, not a configuration.
         const string publishedDevelopmentKey = "dev-lan-signing-key-at-least-32-bytes-long";
         if (!builder.Environment.IsDevelopment() && string.Equals(jwtKey, publishedDevelopmentKey, StringComparison.Ordinal))
         {
@@ -83,13 +79,9 @@ public static class AuthSetup
             .AnyAsync(profile => ids.Contains(profile.UserId) && !profile.IsActive);
         if (inactive) context.Fail("The user account is inactive.");
 
-        // A borrowed token is only good while its borrow is alive. Ending it (or
-        // letting the seven minutes run out) kills the token on the next request,
-        // instead of leaving it usable until it expires on its own.
         if (actorId is not null)
         {
             var sessionId = principal.FindFirst("imp_sid")?.Value;
-            // Token validation runs before HttpContext.User is populated; the filter cannot read org yet.
             var live = !string.IsNullOrWhiteSpace(sessionId) && await db.ImpersonationSessions.ForOrganization(organizationId)
                 .AsNoTracking()
                 .AnyAsync(session => session.Id == sessionId
@@ -99,13 +91,7 @@ public static class AuthSetup
             if (!live) context.Fail("The impersonation has ended.");
         }
 
-        // A rotated security stamp (password reset, forced sign-out) has to kill the
-        // tokens that were minted against the old one. Without this a reset revokes
-        // the refresh tokens and leaves every live access token working.
         //
-        // The stamp is required, not optional: `stamp is not null` made its absence a
-        // way around the check, so a token written without the claim — by hand, with
-        // a leaked key — survived every reset. Every token this API mints carries it.
         var stamp = principal.FindFirst("sstamp")?.Value;
         if (string.IsNullOrEmpty(stamp) || string.IsNullOrEmpty(subjectId))
         {

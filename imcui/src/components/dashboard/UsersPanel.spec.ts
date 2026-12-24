@@ -7,8 +7,6 @@ import { ACCESS_TOKEN_KEY } from '@services/session';
 import type { ManagedUser } from '@services/users';
 import { asText } from '@services/utilities';
 
-// The panel's job here is the payload it sends and the one-time password it shows, so the service
-// is replaced and the calls are asserted directly.
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
   create: vi.fn(),
@@ -29,7 +27,7 @@ vi.mock('@services/users', () => ({
 
 function makeToken(claims: Record<string, unknown>): string {
   const encode = (value: object) =>
-    btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    btoa(JSON.stringify(value)).replace(/\+/g, '-').replaceAll('/', '_').replace(/=+$/, '');
   return `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode(claims)}.signature`;
 }
 
@@ -264,8 +262,6 @@ async function mountPanel(rows: ManagedUser[] = [user()], mobile = false): Promi
     global: {
       plugins: [pinia],
       stubs,
-      // `$q` is a Quasar plugin global property: injected the same way in every spec, not a
-      // second media-query mechanism of the panel's own.
       mocks: { $q: { screen: { lt: { sm: mobile } } } },
     },
   });
@@ -312,7 +308,6 @@ describe('UsersPanel', () => {
     await wrapper.find('form').trigger('submit');
     await flushPromises();
 
-    // No `password` key at all: an empty field means "let the API generate one".
     expect(mocks.create).toHaveBeenCalledWith({ email: 'nuevo@imc.test', roles: ['lector'] });
     expect(wrapper.text()).toContain('Temp-1!');
     expect(wrapper.text()).toContain('Se muestra solo una vez');
@@ -374,20 +369,16 @@ describe('UsersPanel', () => {
 
     const wrapper = await mountPanel([user()], true);
 
-    // The table is gone: five columns do not fit a phone.
     expect(wrapper.find('.q-table-stub').exists()).toBe(false);
 
     const card = wrapper.find('.user-card');
     expect(card.exists()).toBe(true);
-    // The card list is a flex column: without `full-width` the card takes its min-content width, and
-    // one long address pushes it — and its actions — off the right of a 390px screen.
     expect(card.classes()).toContain('full-width');
     expect(card.text()).toContain('lector@imc.test');
     expect(card.text()).toContain('Lector');
     expect(card.text()).toContain('Activo');
     expect(card.text()).toContain('Último acceso:');
 
-    // Every action is in the card, and it still calls the service.
     expect(card.findAllComponents({ name: 'QSelect' })).toHaveLength(1);
     await card.find('button[aria-label="Desactivar lector@imc.test"]').trigger('click');
     await flushPromises();

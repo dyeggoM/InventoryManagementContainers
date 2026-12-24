@@ -1,16 +1,8 @@
 import { api } from './api';
 import { asText } from './utilities';
 
-/**
- * The archive contract the dashboard is built against. Deleting an item is archival: the row moves
- * to `ItemsArchive` with its attachments, and the API can list it back and restore it.
- *
- *   GET   /api/item/archive?page=&pageSize=&from=&to=&actor=&label=   (superadmin)
- *   PATCH /api/item/{id}/activate                                     (admin and up)
- */
 export interface ArchiveEntry {
   archiveId: number;
-  /** The item's original id: the one `/activate` takes. */
   itemId: number;
   label: string;
   icon: string;
@@ -21,11 +13,9 @@ export interface ArchiveEntry {
   createdBy: string | null;
   updatedAt: string | null;
   updatedBy: string | null;
-  /** ISO timestamp of the deletion that produced this snapshot. */
   deletedAtUtc: string | null;
   deletedById: string | null;
   deletedBy: string | null;
-  /** The attachment rows that were removed with the item, as JSON; null when there were none. */
   attachmentsJson: string | null;
   restoredAtUtc: string | null;
   restoredById: string | null;
@@ -34,7 +24,6 @@ export interface ArchiveEntry {
 export interface ArchiveQuery {
   page?: number;
   pageSize?: number;
-  /** ISO dates (yyyy-mm-dd) from the date inputs. */
   from?: string | null;
   to?: string | null;
   actor?: string | null;
@@ -45,13 +34,10 @@ export interface ArchivePage {
   items: ArchiveEntry[];
   page: number;
   pageSize: number;
-  /** Known on the first page; a later page may leave it out (`null`). */
   total: number | null;
-  /** Whether another page exists, answered by every page without counting the table. */
   hasMore?: boolean | undefined;
 }
 
-/** The item the API answers `/activate` with: the row it put back in the tree. */
 export interface RestoredItem {
   id: number;
   label: string;
@@ -59,7 +45,6 @@ export interface RestoredItem {
   parentId?: number | null;
 }
 
-/** Only the filled-in filters go out: an empty filter must not narrow the result to nothing. */
 export function buildArchiveQuery(query: ArchiveQuery): string {
   const params = new URLSearchParams();
   const assign = (key: string, value: string | number | null | undefined) => {
@@ -79,7 +64,6 @@ export function buildArchiveQuery(query: ArchiveQuery): string {
   return text ? `?${text}` : '';
 }
 
-/** A row as the table expects it: missing scalars become null, a wrong type is not trusted. */
 function toEntry(raw: Record<string, unknown>): ArchiveEntry {
   const number = (value: unknown): number =>
     typeof value === 'number' && Number.isFinite(value) ? value : Number(asText(value)) || 0;
@@ -131,10 +115,6 @@ export const archiveService = {
     };
   },
 
-  /**
-   * Puts an archived item back. A 404 means there is no unrestored snapshot left for that id, so
-   * the caller can say "already restored" and reload instead of treating it as a failure.
-   */
   restore(itemId: number): Promise<RestoredItem> {
     return api.patch<RestoredItem>(`/item/${itemId}/activate`);
   },

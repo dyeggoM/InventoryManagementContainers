@@ -5,9 +5,6 @@ import AttributeEditor from './AttributeEditor.vue';
 import type { Attributes } from '@services/items';
 import type { CatalogueEntry } from '@services/constants';
 
-// Quasar's components are replaced with stubs that keep the props visible: what matters here is
-// which control a typed row gets, not how the control looks. The select stub renders the slots the
-// component fills (no-option, after-options), because the "add a value" row lives in them.
 const QInput = defineComponent({
   name: 'QInput',
   props: {
@@ -27,7 +24,6 @@ const QInput = defineComponent({
   },
 });
 
-/** Options are objects carrying a `label` and a `code`; anything else is printed as it is. */
 function optionText(option: unknown): string {
   if (option && typeof option === 'object' && 'label' in option) {
     const label = (option as { label?: unknown }).label;
@@ -66,8 +62,6 @@ const QSelect = defineComponent({
       { class: 'q-select-stub__options' },
       options.map((option) => h('li', { class: 'q-select-stub__option' }, optionText(option))),
     );
-    // Quasar shows the no-option slot only when nothing matches, and after-options only when the
-    // list has entries; mirroring that keeps the assertions honest.
     const slots = options.length
       ? this.$slots['after-options']?.()
       : this.$slots['no-option']?.({ inputValue: '' });
@@ -125,7 +119,6 @@ const QSpinner = defineComponent({
 
 const stubs = { QInput, QSelect, QBtn, QIcon, QItem, QItemSection, QSpinner };
 
-/** The catalogue as Configuration would send it: the code is the identity, the label is shown. */
 const attributes: CatalogueEntry[] = [
   { code: 'Brand', label: 'Marca' },
   { code: 'Type', label: 'Tipo' },
@@ -144,7 +137,6 @@ const types: Record<string, string> = {
   Notes: 'LongText',
 };
 
-/** Brand names are data: their code and their label are the same word in any language. */
 const brandValues: CatalogueEntry[] = [
   { code: 'Bosch', label: 'Bosch' },
   { code: 'DeWalt', label: 'DeWalt' },
@@ -182,30 +174,24 @@ function mountEditor(rows: Attributes[], overrides: MountOverrides = {}) {
   return wrapper;
 }
 
-/** The value control of a row: the last input inside it. */
 function valueInput(wrapper: VueWrapper, rowIndex: number) {
   const row = wrapper.findAll('.attribute-row')[rowIndex]!;
   const inputs = row.findAllComponents({ name: 'QInput' });
   return inputs[inputs.length - 1]!;
 }
 
-/** The value select of a row: the last select inside it (the first one picks the name). */
 function valueSelect(wrapper: VueWrapper, rowIndex: number) {
   const row = wrapper.findAll('.attribute-row')[rowIndex]!;
   const selects = row.findAllComponents({ name: 'QSelect' });
   return selects[selects.length - 1]!;
 }
 
-/** The rows currently bound to the component (the model, not the rendered DOM). */
 function currentRows(wrapper: VueWrapper): Attributes[] {
   return (wrapper.props() as { modelValue: Attributes[] }).modelValue;
 }
 
-/** Types into a row's value list the way Quasar does when the user types. */
 async function typeIntoValueList(wrapper: VueWrapper, rowIndex: number, text: string) {
   const select = valueSelect(wrapper, rowIndex);
-  // Quasar hands the filter listener an `update` callback that runs the work and refreshes the
-  // menu; a select that filters its own options has to call it or the field never filters.
   const update = vi.fn((callback?: () => void) => callback?.());
   await select.vm.$emit('filter', text, update);
   await wrapper.vm.$nextTick();
@@ -216,7 +202,6 @@ async function typeIntoValueList(wrapper: VueWrapper, rowIndex: number, text: st
 describe('AttributeEditor', () => {
   it('gives money a decimal keypad and right alignment', () => {
     const wrapper = mountEditor(rowsFixture());
-    // Brand, Type, BuyPrice …
     const input = valueInput(wrapper, 2);
 
     expect(input.props('inputmode')).toBe('decimal');
@@ -225,7 +210,7 @@ describe('AttributeEditor', () => {
 
   it('gives prose a textarea that spans the row', () => {
     const wrapper = mountEditor(rowsFixture());
-    const input = valueInput(wrapper, 4); // Description
+    const input = valueInput(wrapper, 4);
 
     expect(input.props('type')).toBe('textarea');
     expect(input.props('autogrow')).toBe(true);
@@ -234,14 +219,14 @@ describe('AttributeEditor', () => {
 
   it('gives a date the calendar control', () => {
     const wrapper = mountEditor(rowsFixture(), { types: { Notes: 'Date' } });
-    const input = valueInput(wrapper, 5); // Notes
+    const input = valueInput(wrapper, 5);
 
     expect(input.props('type')).toBe('date');
   });
 
   it('keeps an ordinary text value exactly as typed, keyed by the code', async () => {
     const wrapper = mountEditor(rowsFixture());
-    const input = valueInput(wrapper, 0); // Brand
+    const input = valueInput(wrapper, 0);
 
     await input.vm.$emit('update:modelValue', 'DeWalt 12"');
 
@@ -250,7 +235,7 @@ describe('AttributeEditor', () => {
 
   it('scrubs a money value down to digits and one separator', async () => {
     const wrapper = mountEditor(rowsFixture());
-    const input = valueInput(wrapper, 2); // BuyPrice
+    const input = valueInput(wrapper, 2);
 
     await input.vm.$emit('update:modelValue', '12abc000');
 
@@ -267,7 +252,6 @@ describe('AttributeEditor', () => {
     const nameOf = (wrapper: VueWrapper) =>
       wrapper.findAll('.attribute-row')[0]!.findComponent({ name: 'QSelect' });
 
-    // Renaming the constant is translating copy: what is written does not move.
     expect(nameOf(before).props('displayValue')).toBe('Marca');
     expect(nameOf(after).props('displayValue')).toBe('Brand 2');
     expect(currentRows(after)[0]).toEqual({ code: 'Brand', value: '' });
@@ -285,7 +269,6 @@ describe('AttributeEditor', () => {
     const wrapper = mountEditor(rowsFixture([{ code: 'Serial', value: '' }]));
     const rows = wrapper.findAll('.attribute-row');
 
-    // Brand comes from the catalogue, in Spanish; Serial was typed by hand and is named as written.
     expect(valueInput(wrapper, 0).props('ariaLabel')).toBe('Marca');
     expect(valueInput(wrapper, rows.length - 1).props('ariaLabel')).toBe('Serial');
   });
@@ -323,7 +306,6 @@ describe('AttributeEditor', () => {
       .find((input) => input.props('ariaLabel') === 'Filtrar atributos')!;
     expect(filter).toBeTruthy();
 
-    // "precio" is a label: the codes are BuyPrice and RentPrice and the user never types them.
     await filter.vm.$emit('update:modelValue', 'precio');
     expect(wrapper.findAll('.attribute-row')).toHaveLength(2);
 
@@ -341,8 +323,6 @@ describe('AttributeEditor', () => {
     expect(select.props('useInput')).toBe(true);
     expect(select.props('inputDebounce')).toBe(0);
     expect(select.props('hideSelected')).toBe(true);
-    // Not off: with hide-selected and fill-input off Quasar renders neither the value nor its
-    // label, so the chosen value would be invisible in the row.
     expect(select.props('fillInput')).toBe(true);
     expect(select.props('optionsDense')).toBe(true);
     expect(select.props('readonly')).toBe(false);
@@ -354,13 +334,10 @@ describe('AttributeEditor', () => {
     const wrapper = mountEditor(rowsFixture(), { lists: { Brand: brandValues } });
     const select = valueSelect(wrapper, 0);
 
-    // A closed list: the values come from Configuration, and there is no free text mode.
     expect(select.props('options')).toEqual(brandValues);
     expect(select.props('newValueMode')).toBeUndefined();
     expect(select.props('emitValue')).toBe(true);
     expect(select.props('mapOptions')).toBe(true);
-    // The keys are named because the entry is `code` + `label`, not Quasar's `value` + `label`:
-    // without this the select showed the stored code and emitted `undefined`.
     expect(select.props('optionLabel')).toBe('label');
     expect(select.props('optionValue')).toBe('code');
   });
@@ -416,11 +393,9 @@ describe('AttributeEditor', () => {
     expect(currentRows(wrapper)[0]!.value).toBe('');
     expect(valueSelect(wrapper, 0).props('loading')).toBe(true);
 
-    // A second tap while the first write is in flight must not write twice.
     await wrapper.find('.attribute-add-option').trigger('click');
     expect(createValue).toHaveBeenCalledTimes(1);
 
-    // The server assigns the code; the row keeps that one, not the text that was typed.
     resolveWrite({ code: 'Acme-1', label: 'Acme' });
     await flushPromises();
 
@@ -444,7 +419,6 @@ describe('AttributeEditor', () => {
     const error = wrapper.find('.attribute-error');
     expect(error.exists()).toBe(true);
     expect(error.text()).toContain('Acme');
-    // The typed string is dropped with the failure: the list is whole again, ready for a retry.
     expect(valueSelect(wrapper, 0).props('options')).toEqual(brandValues);
   });
 
@@ -462,7 +436,6 @@ describe('AttributeEditor', () => {
       createValue: vi.fn().mockResolvedValue({ code: 'DeWalt', label: 'DeWalt' }),
     });
 
-    // Same value in another case: the list already has it, so there is nothing to add.
     const select = await typeIntoValueList(wrapper, 0, 'dewalt');
 
     expect(select.props('options')).toEqual([brandValues[1]]);

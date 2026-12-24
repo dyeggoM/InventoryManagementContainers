@@ -11,7 +11,6 @@ function jsonResponse(body: unknown, status = 200): Response {
   } as unknown as Response;
 }
 
-/** Stubs fetch and hands back every call the service made, in order. */
 function captureFetch(body: unknown = {}, status = 200) {
   const requests: { url: string; init?: RequestInit | undefined }[] = [];
   vi.stubGlobal(
@@ -43,7 +42,6 @@ describe('itemsService.attachChildren', () => {
     expect(requests).toHaveLength(1);
     expect(requests[0]!.url).toBe('http://localhost:5173/api/item/5/children');
     expect(requests[0]!.init?.method).toBe('POST');
-    // One request for the lot: a set of six pieces is not six round-trips.
     expect(JSON.parse(requests[0]!.init?.body as string)).toEqual({ ids: [7, 8, 9] });
     expect((requests[0]!.init?.headers as Record<string, string>).Authorization).toBe(
       'Bearer token-1',
@@ -120,7 +118,6 @@ describe('itemsService.rootCandidates', () => {
 
     const candidates = itemsService.rootCandidates(tree, 5);
 
-    // A piece already in a set is not offered: attaching it would move it out of its own set.
     expect(candidates.map((candidate) => candidate.label)).toEqual(['Base de brazo', 'Strap']);
   });
 });

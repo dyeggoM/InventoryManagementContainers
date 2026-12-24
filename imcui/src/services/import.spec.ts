@@ -22,7 +22,6 @@ function jsonResponse(body: unknown, status = 200): Response {
   } as unknown as Response;
 }
 
-/** Stubs fetch and hands back every call, so the multipart body can be read part by part. */
 function captureFetch(body: unknown = {}, status = 200) {
   const calls: { url: string; init?: RequestInit | undefined }[] = [];
   vi.stubGlobal(
@@ -41,7 +40,6 @@ function form(call: { init?: RequestInit | undefined }): FormData {
   return body;
 }
 
-/** The one `corrections` part, parsed: the API reads it as JSON text, never as a repeated part. */
 function correctionsOf(sent: FormData): unknown {
   const value = sent.get('corrections');
   if (typeof value !== 'string') throw new Error('the corrections part is not a string');
@@ -54,7 +52,6 @@ function workbook(): File {
   });
 }
 
-/** The shape the API answers with, trimmed to one sheet, one group and three rows. */
 function previewAnswer(): Record<string, unknown> {
   return {
     sheets: [
@@ -89,7 +86,6 @@ function previewAnswer(): Record<string, unknown> {
                 reasons: ['Sin dimensiones declaradas'],
                 row: 13,
               },
-              // A red row: no code, no brand, and a reason. Everything nullable is absent.
               {
                 label: 'Soporte roto',
                 status: 'red',
@@ -178,7 +174,6 @@ describe('importService.preview', () => {
     expect(red.code).toBeNull();
     expect(red.brand).toBeNull();
     expect(red.reasons).toEqual(['Código duplicado en la hoja']);
-    // The two placement fields are optional on the wire, so an answer without them is not an error.
     expect(red.source).toBeNull();
     expect(preview.sheets[0]!.groups[0]!.note).toBeNull();
     expect(preview.sheets[0]!.groups[0]!.suggestion).toBeNull();
@@ -237,17 +232,13 @@ describe('importService.preview', () => {
         {
           name: 'Percusion',
           groups: [
-            // No label: there is nothing to recommend, whatever the rest says.
             { name: 'A', suggestion: { category: 'Percusion', percent: 94 }, items: [] },
-            // No categoría: the panel does not need it, and the label is the recommendation.
             { name: 'B', suggestion: { label: 'CONGA', percent: 94 }, items: [] },
-            // A number that is not a percentage is clamped instead of printed as "9400%".
             {
               name: 'C',
               suggestion: { label: 'CONGA', category: 'Percusion', percent: 9400 },
               items: [],
             },
-            // The contract says absent *or null*; both mean the same to the panel.
             { name: 'D', suggestion: null, items: [] },
           ],
         },
@@ -362,7 +353,6 @@ describe('buildImportForm', () => {
 
     expect(sent.get('includeYellow')).toBe('true');
     expect(correctionsOf(sent)).toEqual([{ source: 'BACKLINE', row: 57, label: 'Conga 11"' }]);
-    // Nothing to correct means no part at all, not an empty array the API has to parse.
     expect(buildImportForm(workbook()).get('corrections')).toBeNull();
   });
 });
@@ -480,7 +470,6 @@ describe('the file row and the corrections', () => {
     });
     const item = preview.sheets[0]!.groups[0]!.items[0]!;
     expect(item.source).toBe('BACKLINE');
-    // A null cell keeps its column: the editor shows a row, not a shifted list of values.
     expect(item.raw).toEqual({
       CONSECUTIVO: '17',
       'SUB CATEGORIA': 'CONGA02',
@@ -527,7 +516,6 @@ describe('the file row and the corrections', () => {
     };
 
     expect(descriptionFromRaw({ ...base, raw: { DESCRIPCION: '  Conga 11" ' } })).toBe('Conga 11"');
-    // An empty cell is a real answer: the row has no description, whatever `label` shows.
     expect(descriptionFromRaw({ ...base, raw: { DESCRIPCION: '' } })).toBe('');
     expect(descriptionFromRaw({ ...base, raw: { MARCA: 'LP' } })).toBeNull();
     expect(descriptionFromRaw(base)).toBeNull();
@@ -564,7 +552,6 @@ describe('the file row and the corrections', () => {
         row: 57,
         attributes: { Brand: 'DW', Reference: '', '  ': 'no name' },
       },
-      // A correction with no attribute at all must not send an empty object: absent is the rule.
       { source: 'BACKLINE', row: 58, label: 'Conga' },
     ]);
 

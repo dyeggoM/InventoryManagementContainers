@@ -16,11 +16,6 @@ using Microsoft.Extensions.Hosting;
 
 namespace Testing;
 
-/// <summary>
-/// Regression tests for the findings the security matrix recorded against this codebase. Each one
-/// names the behaviour that was wrong, so a later refactor that reintroduces it fails here instead of
-/// in a review.
-/// </summary>
 [NonParallelizable]
 [TestFixture]
 public sealed class SecurityRegressionTests : ApiTestBase
@@ -83,8 +78,6 @@ public sealed class SecurityRegressionTests : ApiTestBase
                 $"'{attempt}' is not a date and must be refused before it reaches the file system");
         }
 
-        // A well-formed date with no file behind it is a 404, not a bad request. The date is a far
-        // past one on purpose: today's log exists as soon as the API has run.
         var valid = await client.GetAsync("/api/logs/1970-01-01");
         Assert.That(valid.StatusCode, Is.EqualTo(HttpStatusCode.NotFound),
             "a well-formed date with no file is a 404, not a bad request");
@@ -103,13 +96,11 @@ public sealed class SecurityRegressionTests : ApiTestBase
         Assert.That(rotated.StatusCode, Is.EqualTo(HttpStatusCode.OK));
         var rotatedCookie = rotated.Headers.GetValues("Set-Cookie").Single().Split(';', 2)[0];
 
-        // Somebody replays the retired cookie: that is the signal the token was copied.
         using var thief = Factory.CreateClient();
         using var replay = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
         replay.Headers.Add("Cookie", firstCookie);
         Assert.That((await thief.SendAsync(replay)).StatusCode, Is.EqualTo(HttpStatusCode.Unauthorized));
 
-        // The family is gone: the token the honest client is holding stops working too.
         using var honest = Factory.CreateClient();
         using var next = new HttpRequestMessage(HttpMethod.Post, "/api/auth/refresh");
         next.Headers.Add("Cookie", rotatedCookie);
@@ -162,7 +153,6 @@ public sealed class SecurityRegressionTests : ApiTestBase
 
         using var scope = PersonaScope();
         var context = scope.ServiceProvider.GetRequiredService<ApplicationContext>();
-        // Break the insert on purpose: the row cannot be written, so the bytes must not stay.
         await context.Database.ExecuteSqlRawAsync("ALTER TABLE Attachments RENAME TO Attachments_bak");
         try
         {
@@ -207,8 +197,6 @@ public sealed class SecurityRegressionTests : ApiTestBase
     [Test]
     public async Task Logs_ReturnsTheFileTheWriterActuallyCreates()
     {
-        // The writer names its files yyyyMMdd_Logs.txt; the reader used to ask for yyyy-MM-dd_Logs.txt,
-        // so a well-formed date answered 404 while the log sat next to it.
         using var scope = PersonaScope();
         var environment = scope.ServiceProvider.GetRequiredService<IHostEnvironment>();
         var directory = Path.Combine(environment.ContentRootPath, "Logs");
@@ -233,8 +221,6 @@ public sealed class SecurityRegressionTests : ApiTestBase
     {
         var admin = await CreateAccountAndLogin($"shared-vocabulary-{Guid.NewGuid():N}@example.test", "admin");
 
-        // The reproduction: PUT /api/constants/104 with a token for an organization renamed the
-        // FieldType/DateTime row every organization reads. It is seed, not user configuration.
         var rename = await admin.PutAsJsonAsync("/api/constants/104",
             new { id = 104, label = "DateTime HIJACKED", group = "FieldType", parentId = 1, sortOrder = 4 });
         Assert.That(rename.StatusCode, Is.EqualTo(HttpStatusCode.Conflict), await rename.Content.ReadAsStringAsync());
@@ -264,8 +250,6 @@ public sealed class SecurityRegressionTests : ApiTestBase
     {
         var admin = await CreateAccountAndLogin($"rogue-organization-{Guid.NewGuid():N}@example.test", "admin");
 
-        // `Organization` is the tenant list itself: one more row is one more tenant, born active
-        // because the interceptor forces IsActive on insert.
         var rogue = await admin.PostAsJsonAsync("/api/constants", new { label = "Rogue Org", group = "Organization" });
         Assert.That(rogue.StatusCode, Is.EqualTo(HttpStatusCode.Forbidden), await rogue.Content.ReadAsStringAsync());
 
@@ -277,7 +261,6 @@ public sealed class SecurityRegressionTests : ApiTestBase
         Assert.That(organizations.EnumerateArray().Select(row => row.GetProperty("id").GetInt32()).ToArray(),
             Is.EqualTo(new[] { 900001, 900002, 900003 }), "no rogue organization exists");
 
-        // The role that owns the list can still add one.
         using var root = await LoginAsSuperadmin();
         var label = $"Probe Org {Guid.NewGuid():N}";
         var created = await root.PostAsJsonAsync("/api/constants", new { label, group = "Organization" });
@@ -324,8 +307,6 @@ public sealed class SecurityRegressionTests : ApiTestBase
         using (var scope = PersonaScope())
         {
             var context = scope.ServiceProvider.GetRequiredService<ApplicationContext>();
-            // Anonymous requests carry no organization claim, so Login/LoginFailed/RefreshReuse are
-            // written at tenant 0: the rows an incident is read from.
             context.AuditLogs.Add(new AuditLog
             {
                 TenantId = 0,
@@ -401,8 +382,6 @@ public sealed class SecurityRegressionTests : ApiTestBase
             var migrator = context.Database.GetService<IMigrator>();
 
             migrator.Migrate(previous);
-            // A parent and its child: Up copies the tree, and Down has to remove it without tripping
-            // the Restrict self-reference on the way out.
             context.Database.ExecuteSqlRaw("""
                 INSERT INTO Constants (Id, "Group", Icon, Label, SortOrder, UpdatedBy, IsActive, UpdatedAt)
                 VALUES (500001, 'Brand', '', 'MIGRATION PROBE', 0, 'system', 1, CURRENT_TIMESTAMP);
@@ -410,8 +389,6 @@ public sealed class SecurityRegressionTests : ApiTestBase
                 VALUES (500002, 'Brand', '', 'MIGRATION CHILD', 500001, 0, 'system', 1, CURRENT_TIMESTAMP);
                 """);
 
-            // Up copies Persona's constants into Live Room and Alquimia. The rollback used to die on
-            // the unique (Group, Label) index it recreates, leaving the schema half-migrated.
             migrator.Migrate();
             Assert.That(Scalar(context, "SELECT COUNT(*) FROM Constants WHERE TenantId IN (900002, 900003)"),
                 Is.GreaterThan(0), "Up copied Persona's rows for the two new organizations");

@@ -10,10 +10,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Testing;
 
-/// <summary>
-/// The API over HTTP, the way the app talks to it: the shapes the UI depends on (a tree with
-/// children, panels with attributes, attachment counts), the write paths, and the file endpoint.
-/// </summary>
 [NonParallelizable]
 [TestFixture]
 public class ApiTests : ApiTestBase
@@ -254,7 +250,6 @@ public class ApiTests : ApiTestBase
     [Test]
     public async Task GetConstants_ReturnsTheSeededCatalogueWithDataTypes()
     {
-        // Read the organization's copy rather than the anonymous/shared vocabulary.
         using var organizationClient = await LoginAsSuperadmin();
         var switched = await organizationClient.PostAsJsonAsync("/api/auth/switch-organization", new { organizationId = 900002 });
         Assert.That(switched.StatusCode, Is.EqualTo(HttpStatusCode.OK));
@@ -274,8 +269,6 @@ public class ApiTests : ApiTestBase
         {
             Assert.That(attributes.Count, Is.GreaterThan(0));
             Assert.That(attributes.Select(a => a.GetProperty("label").GetString()).Distinct().Count(), Is.EqualTo(attributes.Count));
-            // The API answers code and label: the code is the identity the stored data keys on,
-            // the label is the Spanish display text. They differ exactly where the seed translated.
             var buyPrice = attributes.Single(a => a.GetProperty("code").GetString() == "BuyPrice");
             Assert.Multiple(() =>
             {
@@ -525,7 +518,6 @@ public class ApiTests : ApiTestBase
     {
         var item = await PostItem(Unique("TooBig"));
         var itemId = item.GetProperty("id").GetInt32();
-        // One byte over the 20 MB cap: the API must refuse before it writes anything.
         var oversized = new byte[AttachmentStorage.MaxBytes + 1];
 
         using var form = new MultipartFormDataContent
@@ -572,7 +564,6 @@ public class ApiTests : ApiTestBase
         return -1;
     }
 
-    /// <summary>A real PNG, so the thumbnail path has something to decode.</summary>
     private static byte[] Png(int width, int height)
     {
         using var image = new SkiaSharp.SKBitmap(width, height);
@@ -582,13 +573,6 @@ public class ApiTests : ApiTestBase
         return encoded.ToArray();
     }
 
-    /// <summary>
-    /// A cycle that already reached the database must not take the API down. The controllers refuse
-    /// to create one, but an import, a maintenance UPDATE or a database written before the guard
-    /// existed does not go through them, so the projection is the last line of defence. This writes
-    /// a three-node cycle straight into SQLite for exactly that reason: a two-node cycle is not
-    /// enough to prove anything, it is the shape the tree walk already handled by accident.
-    /// </summary>
     [Test]
     public async Task GetItems_SurvivesAThreeNodeCycleThatReachedTheDatabase()
     {
@@ -617,11 +601,6 @@ public class ApiTests : ApiTestBase
         Assert.That(ids.Count, Is.EqualTo(ids.Distinct().Count()), "no record is rendered twice");
     }
 
-    /// <summary>
-    /// The tree advertises a `parent` object per node; carrying the ancestors through that second
-    /// recursion is what keeps deep cycles from looping, and this holds the contract in place so the
-    /// guard cannot be "fixed" by nulling the field.
-    /// </summary>
     [Test]
     public async Task GetItems_RendersTheParentOfAChild()
     {
@@ -639,9 +618,6 @@ public class ApiTests : ApiTestBase
         Assert.That(parent.GetProperty("id").GetInt32(), Is.EqualTo(parentId));
     }
 
-    /// <summary>
-    /// A parent with children must not be archived or leave orphaned roots behind.
-    /// </summary>
     [Test]
     public async Task DeleteItem_WithChildrenReturnsConflictAndLeavesTheTreeIntact()
     {
@@ -691,7 +667,6 @@ public class ApiTests : ApiTestBase
     [Test]
     public async Task ItemDepth_DefaultLimitAcceptsDiegosNineLevelChainAndRejectsThirteen()
     {
-        // The real hierarchy this inventory is meant to hold, down to a component on a board.
         var chain = new[]
         {
             "Bodega 1", "Habitacion 2", "Estanteria 1", "Cajon 1.1", "caja 3",

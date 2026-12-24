@@ -11,7 +11,6 @@ namespace IMCAPI.DB
         private readonly TenantScope _tenant;
         public int CurrentTenantId => _tenant.TenantId;
 
-        /// <summary>The acting caller is allowed to touch the shared (tenant 0) rows.</summary>
         public bool IsSuperadmin => _tenant.IsSuperadmin;
         public virtual DbSet<Item> Items { get; set; }
 
@@ -92,8 +91,6 @@ namespace IMCAPI.DB
                 entity.HasQueryFilter(archive => archive.TenantId == CurrentTenantId);
                 entity.HasIndex(archive => archive.DeletedAtUtc);
                 entity.HasIndex(archive => archive.DeletedById);
-                // The archive screen filters by label; without this the filter is a scan on a table
-                // that only grows.
                 entity.HasIndex(archive => archive.Label);
             });
 
@@ -105,8 +102,6 @@ namespace IMCAPI.DB
                 entity.HasIndex(log => new { log.TenantId, log.TimestampUtc });
                 entity.HasQueryFilter(log => log.TenantId == CurrentTenantId);
                 entity.HasIndex(log => log.TimestampUtc);
-                // Room for the action names this app will keep adding: SQLite does not enforce the
-                // length, SQL Server does, and a 33-character action would fail only after a migration.
                 entity.Property(log => log.Action).HasMaxLength(64).IsRequired();
                 entity.Property(log => log.Entity).HasMaxLength(256);
                 entity.Property(log => log.EntityId).HasMaxLength(1024);
@@ -124,9 +119,6 @@ namespace IMCAPI.DB
 
             ConfigureConstant(modelBuilder);
 
-            // ─────────────────────────────────────────────
-            // GLOBAL QUERY FILTER (soft delete)
-            // ─────────────────────────────────────────────
             modelBuilder.Entity<Item>().HasQueryFilter(i => i.IsActive && i.TenantId == CurrentTenantId);
             modelBuilder.Entity<Attachment>().HasQueryFilter(i => i.IsActive && i.TenantId == CurrentTenantId);
             modelBuilder.Entity<Constants>().HasQueryFilter(i => i.IsActive && (i.TenantId == CurrentTenantId || i.TenantId == 0));
@@ -138,7 +130,6 @@ namespace IMCAPI.DB
         {
             modelBuilder.Entity<Item>(entity =>
             {
-                // ── Properties ──
                 entity.Property(e => e.Label)
                       .HasMaxLength(1000)
                       .IsRequired();
@@ -147,15 +138,12 @@ namespace IMCAPI.DB
                       .IsRequired();
 
                 entity.Property(e => e.Attributes);
-//                      .HasColumnType("nvarchar(max)"); // JSON storage
 
-                // ── Self-referencing relationship (Parent/Children) ──
                 entity.HasOne(i => i.Parent)
                       .WithMany(i => i.Children)
                       .HasForeignKey(i => i.ParentId)
-                      .OnDelete(DeleteBehavior.Restrict); // Prevent cascade on self-ref
+                      .OnDelete(DeleteBehavior.Restrict);
 
-                // ── Indexes ──
                 entity.HasIndex(e => e.ParentId);
                 entity.HasIndex(e => new { e.TenantId, e.ParentId });
             });
@@ -177,18 +165,14 @@ namespace IMCAPI.DB
                       .HasMaxLength(2000);
 
                 entity.Property(e => e.ThumbnailBase64);
-                //                      .HasColumnType("varbinary(max)");
 
                 entity.Property(e => e.Attributes);
-//                      .HasColumnType("nvarchar(max)");
 
-                // ── Relationship to Item ──
                 entity.HasOne<Item>()
                       .WithMany(i => i.Attachments)
                       .HasForeignKey(t => t.ItemId)
-                      .OnDelete(DeleteBehavior.Cascade); // If item deleted, attachments go too
+                      .OnDelete(DeleteBehavior.Cascade);
 
-                // ── Indexes ──
                 entity.HasIndex(e => e.ItemId);
                 entity.HasIndex(e => new { e.TenantId, e.ItemId });
                 entity.HasIndex(e => e.Type);
@@ -199,7 +183,6 @@ namespace IMCAPI.DB
         {
             modelBuilder.Entity<Constants>(entity =>
             {
-                // ── Properties ──
                 entity.Property(e => e.Group)
                       .HasMaxLength(500)
                       .IsRequired();
@@ -208,9 +191,6 @@ namespace IMCAPI.DB
                       .HasMaxLength(1000)
                       .IsRequired();
 
-                // The identity side of the code/label contract: the label is display text, the code
-                // is what stored data and the API key on. Unique per (TenantId, Group), the same
-                // boundary the label's own uniqueness uses.
                 entity.Property(e => e.Code)
                       .HasMaxLength(1000)
                       .IsRequired();
@@ -221,21 +201,14 @@ namespace IMCAPI.DB
                 entity.Property(e => e.Description)
                       .HasMaxLength(5000);
 
-                // ── Self-referencing (optional hierarchy) ──
                 entity.HasOne(c => c.Parent)
                       .WithMany(c => c.Children)
                       .HasForeignKey(c => c.ParentId)
                       .OnDelete(DeleteBehavior.Restrict);
 
-                // ── Indexes ──
                 entity.HasIndex(e => e.Group);
                 entity.HasIndex(e => new { e.TenantId, e.Group, e.Label }).IsUnique();
                 entity.HasIndex(e => new { e.TenantId, e.Group, e.Code }).IsUnique()
-                    // Partial on purpose: seed.sql and CopySql write rows before the backfill has
-                    // given them their codes, and a plain unique index would reject the whole seed
-                    // on the empty strings. Every row ends up with a code — the backfill, the
-                    // controller's generation and the PUT preservation guarantee it — so among real
-                    // codes the uniqueness the contract asks for holds.
                     .HasFilter("\"Code\" != ''");
                 entity.HasIndex(e => new { e.ParentId, e.Label }).IsUnique();
                 entity.HasIndex(e => e.ParentId);

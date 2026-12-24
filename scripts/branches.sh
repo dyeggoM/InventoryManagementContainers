@@ -1,16 +1,7 @@
 #!/bin/sh
-# Branch housekeeping: a branch that is already merged into origin/main has done its job.
 #
-#   scripts/branches.sh                  list what is safe to delete
-#   scripts/branches.sh --delete         delete those branches, locally and on the remote
-#   scripts/branches.sh --delete --yes   same, without the confirmation line
 #
-# The remote half can also be automatic: GitHub → Settings → General → "Automatically delete head
-# branches". That only covers branches whose pull request merges after it is switched on; this
-# script is for everything older, and for the local copies.
 #
-# Deleting a remote branch needs a token with contents:write. Export GITHUB_TOKEN (the same one
-# pushes use) or have a credential helper configured.
 set -eu
 
 root=$(git rev-parse --show-toplevel)

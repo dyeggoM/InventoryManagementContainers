@@ -6,12 +6,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Testing;
 
-/// <summary>
-/// Development used to reflect any origin *with credentials*, which is how a page on the internet
-/// could read this API with the tester's refresh cookie. It now reflects only the origins a dev box is
-/// reached from — loopback and private networks — plus whatever the configuration names. These tests
-/// pin both sides: the LAN origin that must keep working, and the public one that must not.
-/// </summary>
 [NonParallelizable]
 [TestFixture]
 public sealed class DevCorsOriginTests : ApiTestBase

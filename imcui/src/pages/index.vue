@@ -1,6 +1,5 @@
 <template>
   <q-layout view="lHh Lpr lFf">
-    <!-- Permanent and fixed: while the impersonation lasts, it is visible on every page. -->
     <impersonation-banner />
 
     <q-header
@@ -20,9 +19,6 @@
 
         <q-toolbar-title>IMC · {{ currentSection.label }}</q-toolbar-title>
 
-        <!-- One button, three choices: the icon says which mode is on, the menu changes it. The
-             menu is teleported outside this root, but the document itself is Spanish now, so
-             neither the button nor the list needs a mark of its own. -->
         <q-btn flat round dense :icon="themeOption.icon" :aria-label="themeAriaLabel">
           <q-menu anchor="bottom right" self="top right" auto-close>
             <q-list dense style="min-width: 200px">
@@ -74,7 +70,6 @@
 
     <q-drawer v-model="leftDrawerOpen" bordered show-if-above :width="240" :breakpoint="1023">
       <q-list padding>
-        <!-- The product name is the one string in this app that stays in English. -->
         <q-item-label header lang="en">Inventory Management</q-item-label>
         <q-item
           v-for="section in sections"
@@ -123,26 +118,18 @@ const theme = useThemeStore();
 const router = useRouter();
 const route = useRoute();
 
-/** The three states, in the order an operator expects them: follow the system, force light, force dark. */
 const THEME_OPTIONS: Record<ThemeMode, ThemeOption> = {
   auto: { mode: 'auto', label: 'Sistema', icon: 'brightness_auto' },
   light: { mode: 'light', label: 'Claro', icon: 'light_mode' },
   dark: { mode: 'dark', label: 'Oscuro', icon: 'dark_mode' },
 };
 
-/** Insertion order, which is the order above: system first, then the two forced modes. */
 const themeOptions = Object.values(THEME_OPTIONS);
 
-/** What the button shows and what the menu ticks: both follow the mode the store holds. */
 const themeOption = computed(() => THEME_OPTIONS[theme.mode]);
 
-/** Says which mode is on, because the icon alone does not read out to a screen reader. */
 const themeAriaLabel = computed(() => `Tema: ${themeOption.value.label}`);
 
-/**
- * The drawer only offers what the role can open. The router guard is the enforcement; this is the
- * same rule, so nobody is sent to a page that would bounce them straight back.
- */
 const sections = computed<Section[]>(() => {
   const items: Section[] = [{ to: '/inventory', label: 'Inventario', icon: 'inventory_2' }];
   if (auth.isAdmin) items.push({ to: '/configuration', label: 'Configuración', icon: 'tune' });
@@ -168,7 +155,6 @@ function toggleLeftDrawer() {
 }
 
 async function signOut(): Promise<void> {
-  // The store revokes the refresh cookie and clears the token; navigating is this page's job.
   await auth.signOut();
   await router.replace('/login');
 }

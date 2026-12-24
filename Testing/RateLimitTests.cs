@@ -3,14 +3,6 @@ using System.Net.Http.Json;
 
 namespace Testing;
 
-/// <summary>
-/// The login door is the only one an unauthenticated caller can knock on, so it carries a fixed
-/// window per client address. These tests raise the limit down to three so the window can be walked
-/// in a second, and prove the rest of the API is not inside that window.
-///
-/// The window is spent by the first test that walks it, so each test raises an API of its own — the
-/// reason this fixture overrides the factory and the per-test lifetime instead of taking the base's.
-/// </summary>
 [NonParallelizable]
 [TestFixture]
 public sealed class RateLimitTests : ApiTestBase

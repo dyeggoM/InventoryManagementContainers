@@ -60,7 +60,6 @@
               </template>
             </q-file>
 
-            <!-- The camera shortcut hides the gallery; keep a way back to the camera roll. -->
             <q-btn
               v-if="isPhoto(row)"
               flat
@@ -105,7 +104,6 @@
       >
     </div>
 
-    <!-- The original lives behind the token, so it is fetched and shown here instead of in a tab. -->
     <FilePreviewDialog
       v-model="previewing.open"
       :attachment-id="previewing.id"
@@ -120,25 +118,20 @@ import { onBeforeUnmount, ref } from 'vue';
 import FilePreviewDialog from './FilePreviewDialog.vue';
 import type { CatalogueEntry } from '@services/constants';
 
-/** An attachment row that may still carry the file the user picked in this form. */
 export interface AttachmentRow {
   id: number;
   itemId: number;
   type?: string | null;
   fileName?: string | null;
   filePath?: string | null;
-  /** Compressed preview returned by the API. */
   thumbnailBase64?: string | null;
-  /** A local object URL for a file picked in this form, so the preview is instant. */
   previewUrl?: string | null;
   attributes?: string | null;
   file?: File | null;
 }
 
 defineProps<{
-  /** Attachment types from the `AttachmentType` constant: code for the record, label for the select. */
   types: CatalogueEntry[];
-  /** The session cannot write: no picking, adding or removing files. */
   readonly?: boolean;
 }>();
 
@@ -149,7 +142,6 @@ const emit = defineEmits<{
   remove: [index: number];
 }>();
 
-/** What the preview dialog is looking at; `open` is the only part that toggles. */
 const previewing = ref<{
   open: boolean;
   id: number;
@@ -161,7 +153,6 @@ onBeforeUnmount(() => {
   for (const row of rows.value) releasePreview(row);
 });
 
-/** Opens the original in the app: its route requires the token, which a new tab cannot send. */
 function openOriginal(row: AttachmentRow) {
   previewing.value = {
     open: true,
@@ -171,10 +162,6 @@ function openOriginal(row: AttachmentRow) {
   };
 }
 
-/**
- * A photo is taken with the camera; every other type is a document from the file manager. The test
- * reads the stored **code**, never the label: Configuration can call it «Foto» and this still works.
- */
 function isPhoto(row: AttachmentRow): boolean {
   return (row.type ?? '').toLowerCase().includes('photo');
 }
@@ -184,7 +171,6 @@ function preview(row: AttachmentRow): string | null {
 }
 
 function typeIcon(row: AttachmentRow): string {
-  // Codes again: «Manual de usuario» in Configuration is still stored as `User Manual`.
   const type = (row.type ?? '').toLowerCase();
   if (type.includes('photo')) return 'image';
   if (type.includes('manual')) return 'menu_book';
@@ -192,7 +178,6 @@ function typeIcon(row: AttachmentRow): string {
   return 'description';
 }
 
-/** Asking for a capture device makes phones skip the gallery, so this reopens it. */
 function pickFromGallery(row: AttachmentRow) {
   const input = document.createElement('input');
   input.type = 'file';
@@ -206,7 +191,6 @@ function pickFromGallery(row: AttachmentRow) {
   input.click();
 }
 
-/** Frees an object URL so a phone with a dozen photos does not leak them. */
 function releasePreview(row: AttachmentRow) {
   if (row.previewUrl) {
     URL.revokeObjectURL(row.previewUrl);
@@ -224,7 +208,6 @@ function onFile(row: AttachmentRow, file: File | null) {
   }
 
   row.fileName = file.name;
-  // The browser can show the picked photo straight away; the bytes themselves only travel on save.
   if (file.type.startsWith('image/')) {
     row.previewUrl = URL.createObjectURL(file);
   }

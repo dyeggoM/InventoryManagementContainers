@@ -1,96 +1,19 @@
 #!/bin/sh
-# Pre-commit: refresh the code inventory from the staged files, so the AI_INVENTORY.md a reviewer
-# reads in the diff describes the code in that same commit.
-#
-# Install (once per clone):
-#   mkdir -p .githooks && cp <skill>/templates/pre-commit-hook.sh .githooks/pre-commit
-#   chmod +x .githooks/pre-commit && git config core.hooksPath .githooks
-#
-# Skip for one commit:  git commit --no-verify
-#
-# Roots are project-specific — edit ROOTS below. CODE_INVENTORY_HOME points at the skill directory;
-# without it the hook warns and lets the commit through, because a missing local tool must never
-# block work.
-set -e
-
-root=$(git rev-parse --show-toplevel)
-inventory=${CODE_INVENTORY_HOME:-$HOME/.hermes/skills/software-development/code-inventory}
-
-# Security review gate first: `check` is read-only, so it cannot corrupt the commit it guards, and
-# running it before the inventory refresh means a blocked commit leaves the tree exactly as it was.
-# A review is consumed by the commit it covers — committing moves HEAD, so the next commit needs a
-# new pass (`security_matrix.py scan` → `scope-reviewed --all` → `review --status passed`).
-# Bypass for one commit:  git commit --no-verify
-# A missing CLI warns instead of blocking, like the inventory below: a local tool that is not
-# installed must never stop work.
-security_cli="${SECURITY_MATRIX_CLI:-$HOME/.hermes/security-tools/security_matrix.py}"
-if [ -f "$security_cli" ]; then
-  if ! python3 "$security_cli" --repo "$root" check; then
-    echo "pre-commit: blocked by the security gate — see SECURITY_MATRIX.md" >&2
-    exit 1
-  fi
-else
-  echo "pre-commit: security CLI not found at $security_cli — gate skipped"
+# no-comments gate (chains the inventory refresh and the security gate first)
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/.." && pwd)
+if [ -x "$here/pre-commit.chained" ]; then "$here/pre-commit.chained" "$@" || exit $?; fi
+cli="${NO_COMMENTS_CLI:-}"
+if [ -z "$cli" ]; then
+  for c in \
+    "$HOME/.hermes/repos/hermes-agent-no-comments-code/scripts/no_comments.py" \
+    "$HOME/.hermes/profiles/code-orchestrator/skills/software-development/no-comments/scripts/no_comments.py" \
+    "$HOME/.hermes/skills/software-development/no-comments/scripts/no_comments.py"; do
+    if [ -f "$c" ]; then cli="$c"; break; fi
+  done
 fi
-
-# "<relative root>:<lang>" pairs. "." is the repository root.
-ROOTS='.:js
-IMCAPI:cs
-Testing:cs'
-
-if [ ! -f "$inventory/scripts/inventory.py" ]; then
-  echo "pre-commit: code-inventory not found at $inventory"
-  echo "            skipping the inventory refresh (set CODE_INVENTORY_HOME to enable it)"
+if [ -z "$cli" ] || [ ! -f "$cli" ]; then
+  echo "no-comments: CLI not found — skipping the comment gate" >&2
   exit 0
 fi
-
-# SDKs installed with dotnet-install.sh are not on a fresh shell's PATH.
-export DOTNET_ROOT="${DOTNET_ROOT:-$HOME/.dotnet}"
-export PATH="$DOTNET_ROOT:$PATH"
-
-# D included: a deleted or renamed file still needs the sync that drops its rows.
-staged=$(git diff --cached --name-only --diff-filter=ACMRD)
-[ -n "$staged" ] || exit 0
-
-touch_js=0
-touch_cs=0
-for path in $staged; do
-  case "$path" in
-    *.ts | *.tsx | *.js | *.mjs | *.cjs | *.vue) touch_js=1 ;;
-    *.cs) touch_cs=1 ;;
-  esac
-done
-
-if [ "$touch_js" -eq 0 ] && [ "$touch_cs" -eq 0 ]; then
-  exit 0
-fi
-
-echo "pre-commit: refreshing the code inventory"
-
-# The index reads files on disk, so a partially staged commit embeds the unstaged edits. Say so
-# instead of letting the document look like it describes only the staged diff.
-if [ -n "$(git diff --name-only)" ]; then
-  echo "pre-commit: note — the working tree has unstaged changes; the inventory reflects the files,"
-  echo "            not just the staged diff"
-fi
-
-echo "$ROOTS" | while IFS=: read -r rel lang; do
-  [ -n "$rel" ] || continue
-  case "$lang" in
-    js) [ "$touch_js" -eq 1 ] || continue ;;
-    cs) [ "$touch_cs" -eq 1 ] || continue ;;
-  esac
-  python3 "$inventory/scripts/inventory.py" sync --root "$root/$rel" --lang "$lang" >/dev/null
-done
-
-# --no-stamp keeps the header stable: identical code renders byte-identical, so the commit carries
-# only the inventory diff the code produced. The split flags keep the document usable by an agent:
-# a small router index plus one file per module, instead of a single document nobody can afford to
-# open. Change 40000 here if this repository needs bigger or smaller slices.
-python3 "$inventory/scripts/ai_inventory.py" --root "$root" --no-stamp --no-json --max-chars 40000 --split auto >/dev/null
-git add AI_INVENTORY.md
-# the module slices are part of the document: add the ones that exist and any that were removed
-[ -d "$root/inventory" ] && git add "$root/inventory" 2>/dev/null || true
-git add -u -- AI_INVENTORY.md inventory 2>/dev/null || true
-
-echo "pre-commit: AI_INVENTORY.md updated"
+exec python3 "$cli" check --repo "$repo" --staged --require-config

@@ -4,17 +4,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace IMCAPI.Services;
 
-/// <summary>
-/// The clock half of the retention policy: every day, the ledger loses the rows older than the
-/// configured age. Without it the retention is a document — the purge endpoint only runs when
-/// somebody calls it, so an archive that nobody prunes keeps growing while the policy says otherwise.
-///
-/// `Archive:Retention:Days` (or `ARCHIVE_RETENTION_DAYS`) sets the age; `0` turns the sweep off and
-/// leaves the endpoint as the only way to purge, which is what a dev box may prefer.
-/// </summary>
 public sealed class ArchiveRetentionSweeper : BackgroundService
 {
-    /// <summary>A day between runs; the first one waits a minute so boot does not start with a delete.</summary>
     public static readonly TimeSpan FirstRunDelay = TimeSpan.FromMinutes(1);
     public static readonly TimeSpan Interval = TimeSpan.FromHours(24);
 
@@ -55,9 +46,6 @@ public sealed class ArchiveRetentionSweeper : BackgroundService
         }
     }
 
-    /// <summary>
-    /// One pass. Public so a test can ask for it instead of waiting a day for the timer.
-    /// </summary>
     public async Task<int> SweepOnceAsync(CancellationToken cancellationToken = default)
     {
         var ageDays = ArchiveRetention.ResolveDays(null, _configuration);
@@ -72,7 +60,6 @@ public sealed class ArchiveRetentionSweeper : BackgroundService
             using var scope = _scopes.CreateScope();
             var tenant = scope.ServiceProvider.GetRequiredService<TenantScope>();
             var db = scope.ServiceProvider.GetRequiredService<IMCAPI.DB.ApplicationContext>();
-            // The sweeper has no token; explicitly enumerate active organizations, never sweep an implicit "all".
             var organizations = await db.Constants.ForOrganization(0)
                 .Where(row => row.Group == "Organization" && row.IsActive)
                 .Select(row => row.Id).ToListAsync(cancellationToken);
@@ -93,7 +80,6 @@ public sealed class ArchiveRetentionSweeper : BackgroundService
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            // A sweep that fails must not take the host down: it runs again tomorrow.
             _logger.LogError(exception, "Archive retention sweep failed; it will try again in {Interval}.", Interval);
             return 0;
         }

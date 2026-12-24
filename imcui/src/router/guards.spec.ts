@@ -89,7 +89,6 @@ describe('router guards', () => {
     });
 
     it('does not let the impersonated role widen access', () => {
-      // The guard reads the real session's roles; impersonation only removes write affordances.
       expect(
         resolveNavigation({
           path: '/dashboard',

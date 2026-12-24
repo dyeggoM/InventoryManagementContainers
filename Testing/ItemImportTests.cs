@@ -2,11 +2,6 @@ using System.Net;
 
 namespace Testing;
 
-/// <summary>
-/// The import preview is the part a person reads before anything is written: these tests pin what it
-/// says about a spreadsheet with every case in it — clean rows, doubtful rows, and rows that must not
-/// be imported — and that saying it changes nothing.
-/// </summary>
 [NonParallelizable]
 [TestFixture]
 public sealed class ItemImportTests : ApiTestBase
@@ -45,8 +40,6 @@ public sealed class ItemImportTests : ApiTestBase
             .EnumerateArray().Select(reason => reason.GetString()).Any(text => text!.Contains("Sin código")), Is.True,
             "a row without a code can be imported, but the user is told it will be indistinguishable");
 
-        // The corrected spelling is not a problem with the row, it is a fact about the group: the
-        // row goes in green and the group says what the file called it.
         Assert.That(items.Single(item => Label(item) == "GUITARRA COMBO").GetProperty("status").GetString(),
             Is.EqualTo("green"), "a spelling the alias table knows is not a reason to hold the row back");
         var corrected = preview.GetProperty("sheets").EnumerateArray()
@@ -122,8 +115,6 @@ public sealed class ItemImportTests : ApiTestBase
     [Test]
     public async Task Preview_RefusesACallerWithoutACredential()
     {
-        // The name says what it asserts. The other half of what it used to claim — that a file which
-        // is not a spreadsheet is refused — has its own test below.
         using var anonymous = Factory.CreateClient();
         using var payload = new MultipartFormDataContent();
         payload.Add(new ByteArrayContent(new byte[] { 1, 2, 3 }), "file", "sample.xlsx");
@@ -134,8 +125,6 @@ public sealed class ItemImportTests : ApiTestBase
     [Test]
     public async Task Preview_RefusesACredentialWithoutTheAdminRole()
     {
-        // A reader who is signed in is not an importer: the preview reads the whole stock file, and the
-        // policy that protects it is the one thing the old name promised and nothing tested.
         using var reader = await CreateAccountAndLogin("reader@example.test", "lector");
 
         using var payload = new MultipartFormDataContent();
@@ -167,7 +156,6 @@ public sealed class ItemImportTests : ApiTestBase
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.BadRequest));
     }
 
-    /// <summary>The tree as the API sends it: the preview must leave this string untouched.</summary>
     private async Task<string> Inventory()
     {
         var response = await Client.GetAsync("/api/item");

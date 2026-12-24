@@ -23,8 +23,6 @@ public sealed class AuditController(ApplicationContext context) : ControllerBase
             return Problem(statusCode: 400, title: "Invalid audit query", detail: "from must be earlier than or equal to to.");
         if (!string.IsNullOrWhiteSpace(action))
         {
-            // The vocabulary the writers use, not a copy of it: a name the API cannot write is a 400,
-            // and a name it can write is filterable the day it is written.
             var canonicalAction = AuditActions.Canonical(action);
             if (canonicalAction is null)
                 return Problem(statusCode: 400, title: "Invalid audit query", detail: "action is not a recognized audit action.");
@@ -32,11 +30,6 @@ public sealed class AuditController(ApplicationContext context) : ControllerBase
         }
 
         var query = context.AuditLogs.AcrossOrganizations().AsNoTracking().AsQueryable();
-        // The model's query filter is `TenantId == CurrentTenantId`, and an anonymous request has no
-        // organization claim: Login, LoginFailed, RefreshReuse and role changes are therefore written
-        // at tenant 0 and were invisible to every reader. A superadmin reads its own organization
-        // plus the system tenant; the row's own `tenantId` is what names a system event, so no
-        // second flag is added for the same fact. Any other reader stays inside its organization.
         query = User.IsInRole("superadmin")
             ? query.Where(row => row.TenantId == context.CurrentTenantId || row.TenantId == 0)
             : query.Where(row => row.TenantId == context.CurrentTenantId);
@@ -48,9 +41,6 @@ public sealed class AuditController(ApplicationContext context) : ControllerBase
         if (from.HasValue) query = query.Where(row => row.TimestampUtc >= from.Value.UtcDateTime);
         if (to.HasValue) query = query.Where(row => row.TimestampUtc <= to.Value.UtcDateTime);
 
-        // Counting the table on every page is what makes page 20 as expensive as page 1. The total is
-        // answered once, on page 1; every page says whether another one exists by fetching one row
-        // more than it returns.
         var totalCount = page == 1 ? await query.CountAsync(cancellationToken) : (int?)null;
         var offset = Math.Min((long)(page - 1) * pageSize, int.MaxValue);
         var rows = await query.OrderByDescending(row => row.TimestampUtc).ThenByDescending(row => row.Id)

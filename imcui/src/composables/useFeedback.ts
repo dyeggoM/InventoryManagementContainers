@@ -1,10 +1,6 @@
 import { useQuasar, type QDialogOptions } from 'quasar';
 import { getErrorMessage } from '../services/api';
 
-/**
- * One place for user-facing feedback: every mutation reports success, every failure reports the
- * API's own message. Pages should not talk to Quasar notifications directly.
- */
 export function useFeedback() {
   const $q = useQuasar();
 
@@ -26,7 +22,6 @@ export function useFeedback() {
     $q.notify({ type: 'info', message, timeout: 2500 });
   }
 
-  /** Resolves true only when the user explicitly confirms. */
   function confirmDelete(message: string): Promise<boolean> {
     return new Promise((resolve) => {
       let settled = false;
@@ -49,10 +44,6 @@ export function useFeedback() {
     });
   }
 
-  /**
-   * Asks for one short answer, for the decisions that do not deserve a form of their own (the name
-   * of a new set). Resolves the trimmed answer, or null when the user cancels or leaves it empty.
-   */
   function prompt(title: string, label: string, message?: string): Promise<string | null> {
     return new Promise((resolve) => {
       let settled = false;
@@ -77,7 +68,6 @@ export function useFeedback() {
     });
   }
 
-  /** Resolves true when the user chooses to throw unsaved edits away. */
   function confirmDiscard(message = 'Tus cambios no se guardaron.'): Promise<boolean> {
     return new Promise((resolve) => {
       let settled = false;

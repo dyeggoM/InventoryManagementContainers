@@ -2,11 +2,6 @@ using System.Text.Json;
 
 namespace Testing;
 
-/// <summary>
-/// The import writes the same tree the routes write, so it obeys the same depth bound. With
-/// `ITEMS_MAX_DEPTH=2` the sample file's rows would land at level 3 (category → subcategory →
-/// record), and the import used to write them anyway.
-/// </summary>
 [NonParallelizable]
 [TestFixture]
 public sealed class ItemImportDepthTests : ApiTestBase
@@ -61,10 +56,6 @@ public sealed class ItemImportDepthTests : ApiTestBase
     }
 }
 
-/// <summary>
-/// The control: one level of room more and the same file imports, so the rule rejects what is past
-/// the bound instead of every import.
-/// </summary>
 [NonParallelizable]
 [TestFixture]
 public sealed class ItemImportDepthBoundTests : ApiTestBase

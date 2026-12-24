@@ -15,7 +15,6 @@ namespace IMCAPI.Controllers;
 
 [Route("api/[controller]")]
 [ApiController]
-//[Authorize]
 public class ItemController : BaseController<Item>
 {
     private readonly AttachmentStorage _attachments;
@@ -60,13 +59,10 @@ public class ItemController : BaseController<Item>
                 return HierarchyRefusal(verdict);
         }
 
-        // Attributes are catalog data: keys are constant codes and list values are codes too.
         if (await _attributes.NormalizeAsync(data) is { } attributeRefusal)
             return BadRequestAttributes(attributeRefusal);
 
-        // The client may send IsActive, but only delete/restore may control visibility.
         data.IsActive = true;
-        // Attachments are created with the item, so their files are stored here too.
         if (data.Attachments is { Count: > 0 })
         {
             foreach (var attachment in data.Attachments)
@@ -89,14 +85,9 @@ public class ItemController : BaseController<Item>
         if (id != data.Id) return BadRequest();
         var existing = await _context.Items.ForOrganization(_context.CurrentTenantId).SingleOrDefaultAsync(item => item.Id == id);
         if (existing is null) return NotFound();
-        // The repository updates scalar item fields, not the detached Attachments navigation.
-        // Refuse it before writing any file; attachments are added through /api/attachment.
         if (data.Attachments is { Count: > 0 })
             return BadRequest("Attachments cannot be added through item PUT; use /api/attachment.");
         data.IsActive = existing.IsActive;
-        // Attributes absent from the body are not an emptying: PUT is read-modify-write, so a
-        // client that does not send the bag keeps the one the item already carries. It is also the
-        // obvious way around the attribute validation — a null bag must not slip past it.
         if (data.Attributes is null) data.Attributes = existing.Attributes;
         var childrenByParent = await _hierarchy.LoadChildrenByParent();
         var subtreeHeight = ItemHierarchy.GetSubtreeHeight(id, childrenByParent, new Dictionary<int, int>(), new HashSet<int>(), _hierarchy.MaxDepth);
@@ -111,8 +102,6 @@ public class ItemController : BaseController<Item>
             return DepthExceeded(subtreeHeight);
         }
 
-        // Same contract on update: an unknown code is refused before anything is written, and a
-        // value spelled as a label is stored as its code.
         if (await _attributes.NormalizeAsync(data) is { } attributeRefusal)
             return BadRequestAttributes(attributeRefusal);
 
@@ -150,7 +139,6 @@ public class ItemController : BaseController<Item>
                 return HierarchyRefusal(verdict, cycleMessage: _ => $"Child item {childId} would create a cycle.");
         }
 
-        // Attaching is a move: report where every piece came from, including roots.
         var reparented = request.Ids.Select(childId => new { id = childId, @from = children[childId].ParentId }).ToArray();
         foreach (var child in children.Values)
         {
@@ -158,7 +146,6 @@ public class ItemController : BaseController<Item>
             child.UpdatedAt = DateTime.UtcNow;
         }
         await _context.SaveChangesAsync();
-        // The API's global JSON options omit nulls; roots must explicitly report "from": null.
         return new JsonResult(new { moved = children.Count, reparented }, new JsonSerializerOptions(JsonSerializerDefaults.Web)
         {
             DefaultIgnoreCondition = JsonIgnoreCondition.Never
@@ -184,17 +171,7 @@ public class ItemController : BaseController<Item>
 
     private async Task<IActionResult> WithHierarchyWriteLock(Func<Task<IActionResult>> action)
     {
-        // SQLite begins serializable transactions IMMEDIATE: the writer lock precedes all hierarchy reads.
         //
-        // This used to run `PRAGMA busy_timeout = 500` and promise a 500 ms wait. It promised nothing:
-        // that pragma is SQLite's busy handler, and it is not what a `BEGIN IMMEDIATE` waits on. The
-        // provider (Microsoft.Data.Sqlite) retries the statement itself, bounded by
-        // SqliteConnection.DefaultTimeout — 30 s by default. Measured: an external writer held the lock
-        // for 4 s while the pragma said 500 ms, and BEGIN IMMEDIATE came back after 4020 ms; the audit's
-        // 11.8 s wait is the same thing on a 12 s hold. The knob that actually bounds it is the
-        // connection's default timeout, so that is what is set here (and restored when the lock is
-        // released) two seconds per attempt; the retry loop below multiplies that into the budget
-        // that covers a longer contention instead of turning it into a 500 after half a minute.
         var sqlite = _context.Database.GetDbConnection() as SqliteConnection;
         var previousConnectionTimeout = sqlite?.DefaultTimeout;
         if (sqlite is not null) sqlite.DefaultTimeout = HierarchyLockAttemptSeconds;
@@ -231,38 +208,12 @@ public class ItemController : BaseController<Item>
         }
     }
 
-    /// <summary>
-    /// How long one attempt waits on another writer before giving up and retrying. It is the
-    /// connection's default timeout, which is what Microsoft.Data.Sqlite uses for its own retry of a
-    /// statement that hits a held lock (`BEGIN IMMEDIATE` waited 4020 ms under a 4 s hold); the
-    /// retry loop below multiplies it into the total budget, it does not extend it.
-    /// </summary>
     private const int HierarchyLockAttemptSeconds = 2;
 
-    /// <summary>
-    /// How many attempts the retry loop makes before giving up: 10 x 2 s plus the short back-off
-    /// between attempts, so the whole budget is a bit over 20 s. It is sized to cover a short
-    /// backup (or checkpoint) and a large bulk move holding SQLite's single writer lock — measured:
-    /// a 5000-item move held it for ~4 s, and a checkpoint can hold it for tens of seconds. Past
-    /// the budget the caller gets an honest 500 instead of hanging forever; waiting longer than
-    /// this would mean the request lives as long as the longest possible backup, which no HTTP
-    /// client behind a proxy tolerates anyway.
-    /// </summary>
     private const int HierarchyLockAttempts = 10;
 
-    /// <summary>Short, growing back-off between lock attempts; the per-attempt wait does the waiting.</summary>
     private const int HierarchyLockRetryDelayMilliseconds = 25;
 
-    /// <summary>
-    /// How long a single command inside the hierarchy write may execute on its own before being
-    /// aborted. This is deliberately NOT the lock-wait budget and must not share its number: the
-    /// lock wait is about somebody else holding the writer lock (bounded by
-    /// HierarchyLockAttempts x HierarchyLockAttemptSeconds), while this bounds one statement's own
-    /// execution. It used to be 1 s — the same number as the per-attempt lock wait, a coincidence
-    /// that left no margin: a measured 5000-item move answered in 3973 ms with every individual
-    /// command under 1 s, so any slower machine would abort a legitimate move. 15 s keeps a
-    /// generous per-command ceiling without ever meaning "wait 15 s for a lock".
-    /// </summary>
     private const int HierarchyCommandTimeoutSeconds = 15;
 
     private static bool IsSqliteBusy(Exception ex) =>
@@ -276,11 +227,6 @@ public class ItemController : BaseController<Item>
         Detail = detail
     });
 
-    /// <summary>
-    /// The one place a hierarchy verdict becomes HTTP: it keeps today's messages byte for byte,
-    /// with the cycle wording each route owns — Post and Put say "the parent assignment creates a
-    /// cycle", MoveChildren names the child, and the restore names itself.
-    /// </summary>
     private IActionResult HierarchyRefusal(HierarchyVerdict verdict, Func<int, string>? cycleMessage = null) =>
         verdict.Problem switch
         {
@@ -327,7 +273,6 @@ public class ItemController : BaseController<Item>
         }
     }
 
-    /// <summary>One attachment exactly as the archive recorded it: enough to write the row again.</summary>
     private sealed record ArchivedAttachment(string? FileName, string? Type, string? FilePath);
 
     private static readonly System.Text.Json.JsonSerializerOptions ArchivedJson = new()
@@ -335,11 +280,6 @@ public class ItemController : BaseController<Item>
         PropertyNameCaseInsensitive = true
     };
 
-    /// <summary>
-    /// Reads the attachment list a deleted record left in the ledger. A row written by an older
-    /// shape must not make the record unrecoverable, so a payload that cannot be read is treated
-    /// as "no attachments" rather than as an error.
-    /// </summary>
     private static List<ArchivedAttachment> ReadArchivedAttachments(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
@@ -358,11 +298,6 @@ public class ItemController : BaseController<Item>
         }
     }
 
-    /// <summary>
-    /// Deleting a record archives it and moves its files aside: they wait in <c>media/trash</c>
-    /// until the archive row is purged, which is what makes a restore bring the attachments
-    /// back. Destroying them here would leave the ledger naming files nobody can find again.
-    /// </summary>
     [HttpDelete("{id:int}")]
     [Authorize(Policy = "RequiereAdmin")]
     public override async Task<IActionResult> Delete(int id)
@@ -376,23 +311,12 @@ public class ItemController : BaseController<Item>
                 filePaths = paths;
                 return response;
             });
-            // The database is committed before moving files; a rejected delete never touches trash.
             if (filePaths is not null) _attachments.MoveToTrash(filePaths);
             return result;
         }
-        // A `RESTRICT` foreign key answers SQLITE_CONSTRAINT (19) with the extended code
-        // SQLITE_CONSTRAINT_TRIGGER (1811), not SQLITE_CONSTRAINT_FOREIGNKEY (787) — measured. The
-        // filter used to name 787, so this handler never ran and the honest 409 the code below builds
-        // was never built. Match the constraint class and let the child count decide: with children
-        // this is the delete being refused, without them it is a real error and is rethrown.
         catch (DbUpdateException ex) when (ex.InnerException is SqliteException { SqliteErrorCode: 19 })
         {
-            // Only an Item's children justify this 409; other FK failures remain real errors.
             _context.ChangeTracker.Clear();
-            // The pre-check inside the lock counts this organization's children, which is what the
-            // caller may see and move. The constraint that just fired has no organization filter, so
-            // the diagnosis must not have one either: a child row of another organization (only
-            // corruption produces one) would be filtered out here and turn the honest 409 into a 500.
             var childCount = await _context.Items.AcrossOrganizations()
                 .CountAsync(child => child.ParentId == id);
             if (childCount > 0) return ChildrenPreventDelete(childCount, possiblyFromAnotherOrganization: true);
@@ -453,12 +377,7 @@ public class ItemController : BaseController<Item>
         if (!string.IsNullOrWhiteSpace(actor))
             query = query.Where(row => row.DeletedById == actor || row.DeletedBy == actor || row.DeletedBy!.Contains(actor));
         if (!string.IsNullOrWhiteSpace(label)) query = query.Where(row => row.Label.Contains(label));
-        // The pager needs the total once. Counting the whole table on every page makes a deep page
-        // as expensive as the first, so page 1 returns it, later pages return null, and every page
-        // says whether another one exists by asking the database for one row more than it shows.
         var total = page == 1 ? await query.CountAsync(cancellationToken) : (int?)null;
-        // `(page - 1) * pageSize` overflows int for a large enough page and silently wrapped back to
-        // the first one; compute it wide and clamp instead of trusting the arithmetic.
         var offset = Math.Min((long)(page - 1) * pageSize, int.MaxValue);
         var rows = await query.OrderByDescending(row => row.DeletedAtUtc).ThenByDescending(row => row.ArchiveId)
             .Skip((int)offset).Take(pageSize + 1).ToListAsync(cancellationToken);
@@ -467,18 +386,10 @@ public class ItemController : BaseController<Item>
         return Ok(new { items = rows, page, pageSize, total, hasMore });
     }
 
-    /// <summary>
-    /// Removes archive rows older than the retention age and destroys the files those rows were
-    /// holding in <c>media/trash</c>. It never touches a live record: only the ledger rows this
-    /// purge deletes lose their files, which is exactly what a purge is for.
-    /// </summary>
     [HttpPost("archive/purge")]
     [Authorize(Policy = "RequiereSuperadmin")]
     public async Task<IActionResult> PurgeArchive([FromQuery] int? olderThanDays, CancellationToken cancellationToken = default)
     {
-        // The age comes from the request, the environment, the configuration, and finally the
-        // default of one month — the resolution lives in ArchiveRetention so the daily sweep and this
-        // endpoint cannot disagree about it.
         var age = ArchiveRetention.ResolveDays(olderThanDays, _configuration);
         if (age < 1)
         {
@@ -510,29 +421,18 @@ public class ItemController : BaseController<Item>
             .FirstOrDefaultAsync(cancellationToken);
         if (archive is null) return NotFound();
 
-        // The writer lock and its transaction belong to WithHierarchyWriteLock, exactly as they do
-        // for every other route that reads the tree before writing it.
         var idIsFree = !await _context.Items.AcrossOrganizations().AnyAsync(item => item.Id == id, cancellationToken);
         var parentId = archive.ParentId;
         if (parentId is not null && !await _context.Items.ForOrganization(_context.CurrentTenantId)
                 .AnyAsync(item => item.Id == parentId.Value, cancellationToken))
             parentId = null;
-        // The row was a leaf when it was archived, but its parent may have been moved deeper in the
-        // meantime: restoring it must obey the same depth bound that create and update enforce.
         if (parentId is not null)
         {
-            // A parent chain that already loops cannot be restored under: the tree would not paint
-            // the record, which is the same state Post and Put refuse with the same words.
             if (await _hierarchy.ValidatePlacementAsync(archive.ItemId, parentId.Value) is
                     { Problem: not HierarchyProblem.None } verdict)
                 return HierarchyRefusal(verdict, cycleMessage: _ => "The restore would create a cycle.");
         }
 
-        // An archive written before the code/label contract could carry attributes the catalogue
-        // does not know; restoring it would create an item the API then refuses to save again.
-        // Refuse the restore for the same reason and with the same words, before any file or row
-        // moves — the archive stays exactly as it was. A bag that validates is stored normalized
-        // (labels resolved to codes), the same way a fresh write would land.
         var (restoreRefusal, restoredAttributes) = await _attributes.ResolveAsync(archive.Attributes);
         if (restoreRefusal is not null) return BadRequestAttributes(restoreRefusal);
 
@@ -550,9 +450,6 @@ public class ItemController : BaseController<Item>
             ?? User.FindFirst("sub")?.Value;
         HttpContext.Items["ItemArchiveRestore"] = true;
 
-        // Delete removed the attachment rows and moved the files to the trash, so a restore that
-        // only recreated the record would hand it back with its photos silently gone. The files
-        // come back first: a row naming a file nobody could return is a row that answers 404.
         var archivedAttachments = ReadArchivedAttachments(archive.AttachmentsJson);
         var storedPaths = archivedAttachments
             .Select(attachment => attachment.FilePath)
@@ -580,8 +477,6 @@ public class ItemController : BaseController<Item>
         try
         {
             _context.Items.Add(restored);
-            // The id is only known once the row is written: a restore whose original id was taken
-            // gets a new one, and the attachments have to point at the record that exists.
             await _context.SaveChangesAsync(cancellationToken);
             if (attachments.Count > 0)
             {
@@ -590,14 +485,9 @@ public class ItemController : BaseController<Item>
                 await _context.SaveChangesAsync(cancellationToken);
             }
 
-            // Committing is WithHierarchyWriteLock's job: an answer the caller rejected (a 400 from
-            // the depth or cycle checks above) must not leave half a restore behind, and a retry
-            // after a busy lock has to start over.
         }
         catch
         {
-            // The record did not come back, so neither should its files: back to the trash they
-            // came from, instead of leaving them in a live tree no row points at.
             _attachments.MoveToTrash(returned);
             throw;
         }
@@ -623,8 +513,6 @@ public class ItemController : BaseController<Item>
                 var data = okResult.Value as List<Item>;
                 var dto = data?.Select(x => new ItemDTO(x)).ToList();
 
-                // The tree lists files as a count: shipping every thumbnail would put megabytes
-                // in a response that only needs to say "this one has photos".
                 var counts = await _context.Attachments
                     .Where(x => x.IsActive)
                     .GroupBy(x => x.ItemId)
@@ -649,12 +537,6 @@ public class ItemController : BaseController<Item>
         }
     }
 
-    /// <summary>
-    /// Answers with one buffered JSON body instead of letting MVC stream it. A payload deeper than
-    /// the serializer's <c>MaxDepth</c> used to die halfway: the response had already started, so it
-    /// arrived as <c>200</c> with a truncated document and no status could correct it. Serializing
-    /// into a buffer first turns that into an honest answer — the whole body, or a 500 that says why.
-    /// </summary>
     private IActionResult JsonBody(object payload)
     {
         var options = _json.Value.JsonSerializerOptions;

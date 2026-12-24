@@ -5,9 +5,6 @@ import ItemEditor from './ItemEditor.vue';
 import type { Attributes } from '@services/items';
 import type { CatalogueEntry } from '@services/constants';
 
-// Quasar is stubbed down to the props this form reads: which control a field gets, what it is
-// labelled, whether it can be typed into, and what it offers. `AttributeEditor` stays real — the
-// whole point of this component is that it hosts that one, and stubbing it would test nothing.
 const QInput = defineComponent({
   name: 'QInput',
   props: {
@@ -110,7 +107,6 @@ const QItemSection = defineComponent({
 });
 const QSpinner = defineComponent({ name: 'QSpinner', render: () => h('span') });
 
-/** Options are objects carrying a `label` or plain strings, which is what both callers pass. */
 function optionLabel(option: unknown): string {
   if (typeof option === 'string') return option;
   if (option && typeof option === 'object' && 'label' in option) {
@@ -122,7 +118,6 @@ function optionLabel(option: unknown): string {
 
 const stubs = { QInput, QSelect, QBtn, QIcon, QItem, QItemSection, QSpinner };
 
-/** The catalogue as Configuration sends it now: a code for the item, a label for the screen. */
 const entries: CatalogueEntry[] = [
   { code: 'Brand', label: 'Marca' },
   { code: 'Type', label: 'Tipo' },
@@ -167,7 +162,6 @@ function mountEditor(overrides: MountOverrides = {}): VueWrapper {
   });
 }
 
-/** The name field, found by the label the form gave it. */
 function nameInput(wrapper: VueWrapper, label = 'Nombre') {
   const found = wrapper
     .findAllComponents({ name: 'QInput' })
@@ -176,7 +170,6 @@ function nameInput(wrapper: VueWrapper, label = 'Nombre') {
   return found;
 }
 
-/** The parent field: the select that carries a label (the attribute rows carry none). */
 function parentSelect(wrapper: VueWrapper) {
   const found = wrapper
     .findAllComponents({ name: 'QSelect' })
@@ -191,9 +184,7 @@ describe('ItemEditor', () => {
 
     expect(nameInput(wrapper).props('modelValue')).toBe('Base de brazo');
     expect(parentSelect(wrapper).props('modelValue')).toBe(null);
-    // The blank-tree sentinel is spelled out, so an empty field is not mistaken for a missing one.
     expect(parentSelect(wrapper).props('displayValue')).toBe('Sin padre');
-    // Every configured label has its row, in the order Configuration gave them.
     expect(wrapper.findAll('.attribute-row')).toHaveLength(3);
     expect(wrapper.findAll('.attribute-row')[0]!.text()).toContain('Marca');
   });
@@ -210,7 +201,6 @@ describe('ItemEditor', () => {
       global: { stubs },
     });
 
-    // The inventory keeps its "Añadir ítem hijo" button there; the dialog puts nothing in it.
     expect(wrapper.find('.host-action').exists()).toBe(true);
     expect(wrapper.findAll('.imc-section')[0]!.text()).toContain('Añadir ítem hijo');
   });
@@ -234,7 +224,6 @@ describe('ItemEditor', () => {
       global: { stubs },
     });
 
-    // A label with a list gets the searchable select; `Notes` is prose, so it gets the textarea.
     const notes = wrapper.findAll('.attribute-row')[2]!;
     expect(notes.findAllComponents({ name: 'QInput' }).at(-1)!.props('type')).toBe('textarea');
     const brand = wrapper.findAll('.attribute-row')[0]!;
@@ -246,7 +235,6 @@ describe('ItemEditor', () => {
 
     expect(nameInput(wrapper).props('readonly')).toBe(true);
     expect(parentSelect(wrapper).props('readonly')).toBe(true);
-    // The value of every row is read-only too, and there is no way to add or remove one.
     for (const row of wrapper.findAll('.attribute-row')) {
       for (const input of row.findAllComponents({ name: 'QInput' })) {
         expect(input.props('readonly')).toBe(true);
@@ -284,7 +272,6 @@ describe('ItemEditor', () => {
   it('keeps the parent field a closed list in the tree, where it is an item id', () => {
     const wrapper = mountEditor({ mode: 'tree' });
 
-    // Typing a parent that is not an item must be impossible: the tree is the list.
     expect(parentSelect(wrapper).props('useInput')).toBe(false);
     expect(parentSelect(wrapper).props('newValueMode')).toBe(undefined);
     expect(
@@ -304,7 +291,6 @@ describe('ItemEditor', () => {
       ],
     });
 
-    // A subcategory the configuration does not have yet is named here, not in another screen.
     expect(parentSelect(wrapper).props('useInput')).toBe(true);
     expect(parentSelect(wrapper).props('newValueMode')).toBe('add-unique');
     expect(parentSelect(wrapper).props('modelValue')).toBe('BASE TIPO BOOM');
@@ -325,7 +311,6 @@ describe('ItemEditor', () => {
 
     expect(nameInput(wrapper, 'Descripción').exists()).toBe(true);
     expect(parentSelect(wrapper).props('label')).toBe('Subcategoría');
-    // The sections keep their headings, so the dialog and the page read the same.
     expect(wrapper.text()).toContain('El ítem');
     expect(wrapper.text()).toContain('Atributos');
   });

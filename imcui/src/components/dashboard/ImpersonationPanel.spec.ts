@@ -6,10 +6,9 @@ import ImpersonationPanel from './ImpersonationPanel.vue';
 import { ACCESS_TOKEN_KEY } from '@services/session';
 import { setLoginRedirect } from '@services/api';
 
-/** An unsigned token with the claims the API signs, so the store reads a real role out of it. */
 function makeToken(claims: Record<string, unknown>): string {
   const encode = (value: object) =>
-    btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    btoa(JSON.stringify(value)).replace(/\+/g, '-').replaceAll('/', '_').replace(/=+$/, '');
   return `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode(claims)}.signature`;
 }
 
@@ -156,7 +155,6 @@ describe('ImpersonationPanel', () => {
 
     expect(wrapper.text()).toContain('Puedes entrar como admin, operador o lector.');
     expect(picker(wrapper).attributes('data-options')).toBe('admin,operador,lector');
-    // The picker never carries the caller's own role, let alone superadmin.
     expect(picker(wrapper).attributes('data-options')).not.toContain('superadmin');
   });
 
@@ -197,7 +195,6 @@ describe('ImpersonationPanel', () => {
     expect(wrapper.text()).toContain('Suplantando: rol operador');
     expect(wrapper.text()).toContain('toda acción de escritura queda deshabilitada');
     expect(button(wrapper, 'Salir')).toBeDefined();
-    // Whoever already holds an impersonation token is not offered the picker again.
     expect(picker(wrapper).exists()).toBe(false);
   });
 
@@ -226,7 +223,6 @@ describe('ImpersonationPanel', () => {
     await flushPromises();
 
     expect(wrapper.text()).toContain('Target role must be below caller role.');
-    // The picker stays: nothing was borrowed.
     expect(picker(wrapper).exists()).toBe(true);
   });
 
@@ -237,7 +233,6 @@ describe('ImpersonationPanel', () => {
       'fetch',
       vi.fn((url: string, init?: RequestInit) => {
         calls.push({ url, init });
-        // Leaving is a round-trip: the API answers the caller's own token and writes the audit row.
         return Promise.resolve(
           url.includes('/auth/stop-impersonation')
             ? jsonResponse({

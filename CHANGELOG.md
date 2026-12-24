@@ -6,6 +6,25 @@ Every pull request, what it changed, and the commits that carried it. New entrie
 The feature list these add up to is in [FEATURES.md](FEATURES.md); what is still planned is in
 [ROADMAP.md](ROADMAP.md).
 
+## Pending — chore/no-comments
+
+**Changed — no comments in the code.** The repo adopted the `no-comments` policy: 2,766 comments across 170
+files of `IMCAPI/`, `Testing/`, `imcui/` and `scripts/` were swept; the reasoning that mattered moved to
+`AGENTS.md`, `FEATURES.md` and this changelog, the rest was narration the code already says. Tool directives
+that carry meaning (`<!-- quasar:entry-point -->`) are kept via `.no-comments.json`; generated files
+(`IMCAPI/Migrations/*`, `imcui/src/router/typed-router.d.ts`) and the hooks are exempt. A second pass caught
+the 265 comments inside `.vue` `<script>` blocks that the checker could not see before (fixed in
+`hermes-agent-no-comments-code`, branch `fix/lexer-and-staged`).
+
+**Changed — the gate runs on every commit.** `.githooks/pre-commit` now chains the existing inventory and
+security hook (`pre-commit.chained`) and then the comment gate (`no_comments.py check --repo . --staged
+--require-config`), so a comment cannot be introduced silently.
+
+**Fixed — seven empty catch blocks** the sweep left (`auth-store.ts`, `theme-store.ts`, `api.ts`,
+`AttributeEditor.vue`, `FilePreviewDialog.vue`) were made explicit; four spec helpers use `replaceAll('/', '_')`
+instead of a regex literal the sweeper cannot lex; `scripts/branches.sh` is executable again (its `${x#y}`
+expansions had been cut). API 324 tests, UI 288 tests, typecheck, lint and build green.
+
 ## Pending — refactor/split-item-services
 
 **Changed — hierarchy and attribute rules left the controller.** `ItemController` was 826 lines mixing HTTP with

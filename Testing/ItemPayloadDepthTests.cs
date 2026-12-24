@@ -6,12 +6,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Testing;
 
-/// <summary>
-/// A deep tree has to arrive whole. It used to arrive as `200` with half a document, because the
-/// serializer ran out of depth after the response had already started and no status could repair it.
-/// This fixture stores a legal 200-level chain (the bound the routes are told to enforce) and asks
-/// for it.
-/// </summary>
 [TestFixture]
 public sealed class ItemPayloadDepthTests : ApiTestBase
 {
@@ -21,7 +15,6 @@ public sealed class ItemPayloadDepthTests : ApiTestBase
 
     protected override ApiFactory CreateFactory() => new(maxDepth: Levels);
 
-    /// <summary>One chain, written in two passes: the parent of level n is level n-1.</summary>
     private async Task SeedChain()
     {
         using var scope = PersonaScope();
@@ -63,11 +56,6 @@ public sealed class ItemPayloadDepthTests : ApiTestBase
     }
 }
 
-/// <summary>
-/// The other half of the promise: a stored chain past the depth the routes enforce (corruption, or a
-/// bound lowered after the fact) cannot be answered with, and the answer says so instead of stopping
-/// in the middle of the body.
-/// </summary>
 [TestFixture]
 public sealed class ItemPayloadDepthLimitTests : ApiTestBase
 {
@@ -94,7 +82,6 @@ public sealed class ItemPayloadDepthLimitTests : ApiTestBase
         await SeedChain();
 
         var response = await Client.GetAsync("/api/item");
-        // Reading the body is the assertion that it is whole: a truncated one throws here.
         var body = await response.Content.ReadAsStringAsync();
         TestContext.Out.WriteLine($"GET /api/item over a {Levels}-level chain, default depth bound: "
             + $"{(int)response.StatusCode} {body}");

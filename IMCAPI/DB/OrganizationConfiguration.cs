@@ -1,6 +1,5 @@
 namespace IMCAPI.DB;
 
-/// <summary>Copies Persona's configuration with a complete id map before fixing parent links.</summary>
 public static class OrganizationConfiguration
 {
     public const int DefaultTenantId = 900001;

@@ -6,13 +6,6 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Testing;
 
-/// <summary>
-/// The browser is stricter than curl: a verb missing from <c>Access-Control-Allow-Methods</c> makes
-/// the preflight fail and the real call never leaves the page, while the same call from the command
-/// line succeeds — which is exactly how a missing PATCH survived review. This test takes the verbs
-/// from the routes the API actually exposes and asks the CORS policy about each one, so adding a verb
-/// to a controller without teaching the policy fails here instead of in a browser console.
-/// </summary>
 [NonParallelizable]
 [TestFixture]
 public sealed class CorsPreflightTests : ApiTestBase

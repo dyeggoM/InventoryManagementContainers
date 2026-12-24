@@ -101,7 +101,6 @@ namespace Testing
                     "the record's folder goes with its last file");
             });
 
-            // Deleting a path that is already gone must not throw.
             storage.Delete(stored.RelativePath);
             storage.Delete(null);
         }

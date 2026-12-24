@@ -94,9 +94,20 @@ npm run build
 Build the `.csproj` files, not `IMCAPI.sln`: the solution references an `imcui.esproj` that is not
 committed, so a solution build fails on a fresh clone.
 
+## No comments in code
+
+The code explains itself through names, types and tests; comments are not a channel we use. The policy is
+enforced by the `no-comments` skill and the repo is adopted with `.no-comments.json` (mode `absolute`, tool
+directives `quasar:entry-point`, exemptions for generated EF migrations, the hooks themselves and the generated
+typed router). `python3 <skill>/scripts/no_comments.py check --repo .` is the command; it is also the last step
+of `.githooks/pre-commit`. Prose belongs in `AGENTS.md`, `README`, `CHANGELOG.md`, `FEATURES.md` or
+`ROADMAP.md`, never in a code comment.
+
 ## The security gate
 
-`.githooks/pre-commit` asks the security matrix before it lets a commit through, and the answer is tied
+`.githooks/pre-commit` is a chain: it runs `pre-commit.chained` (the inventory refresh and the security gate)
+and then the comment gate above. The security gate asks the security matrix before it lets a commit through,
+and the answer is tied
 to the commit it covers: **a review is consumed by the commit that carries it**, so the next commit
 needs a new pass. For each change:
 

@@ -4,7 +4,6 @@ import { api, setLoginRedirect } from '../services/api';
 import { ACCESS_TOKEN_KEY } from '../services/session';
 import { useAuthStore } from './auth-store';
 
-/** A response-shaped object: these tests only use what the transport reads. */
 function jsonResponse(body: unknown, status = 200): Response {
   return {
     ok: status >= 200 && status < 300,
@@ -23,10 +22,9 @@ function emptyResponse(status = 204): Response {
   } as unknown as Response;
 }
 
-/** An unsigned token with the claims the API signs: `AuthTokenService` writes short JWT names. */
 function makeToken(claims: Record<string, unknown>): string {
   const encode = (value: object) =>
-    btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    btoa(JSON.stringify(value)).replace(/\+/g, '-').replaceAll('/', '_').replace(/=+$/, '');
   return `${encode({ alg: 'HS256', typ: 'JWT' })}.${encode(claims)}.signature`;
 }
 
@@ -40,7 +38,6 @@ function superadminToken(exp = Math.floor(Date.now() / 1000) + 3600): string {
   });
 }
 
-/** The JSON body the transport sent, read without stringifying a `BodyInit` blindly. */
 function postedBody(calls: { init: RequestInit | undefined }[]): unknown {
   const body = calls[0]?.init?.body;
   return typeof body === 'string' ? JSON.parse(body) : undefined;
@@ -55,7 +52,6 @@ describe('auth store', () => {
     localStorage.clear();
     calls.length = 0;
     redirects.length = 0;
-    // A real redirect would navigate jsdom; this records it instead.
     setLoginRedirect((returnTo) => redirects.push(returnTo));
     vi.unstubAllGlobals();
     vi.stubGlobal(
@@ -138,7 +134,6 @@ describe('auth store', () => {
     expect(refreshed).toBe(true);
     expect(auth.token).toBe(fresh);
     expect(localStorage.getItem(ACCESS_TOKEN_KEY)).toBe(fresh);
-    // The cookie is HttpOnly and scoped to /api/auth: the browser may only send it with credentials.
     expect(calls[0]?.url).toContain('/auth/refresh');
     expect(calls[0]?.init?.credentials).toBe('include');
   });
@@ -168,16 +163,15 @@ describe('auth store', () => {
     const auth = useAuthStore();
     const fetchMock = vi
       .fn()
-      .mockResolvedValueOnce(emptyResponse(401)) // the request with the stale token
-      .mockResolvedValueOnce(jsonResponse({ access_token: fresh })) // POST /auth/refresh
-      .mockResolvedValueOnce(jsonResponse({ tree: [], panels: [] })); // the retry
+      .mockResolvedValueOnce(emptyResponse(401))
+      .mockResolvedValueOnce(jsonResponse({ access_token: fresh }))
+      .mockResolvedValueOnce(jsonResponse({ tree: [], panels: [] }));
     vi.stubGlobal('fetch', fetchMock);
 
     const result = await api.get<{ tree: unknown[] }>('/item');
 
     expect(result.tree).toEqual([]);
     expect(fetchMock).toHaveBeenCalledTimes(3);
-    // The retry carries the new token, not the stale one.
     const retryHeaders = (fetchMock.mock.calls[2]?.[1] as RequestInit | undefined)?.headers as
       Record<string, string> | undefined;
     expect(retryHeaders?.Authorization).toBe(`Bearer ${fresh}`);
@@ -200,7 +194,6 @@ describe('auth store', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(auth.isAuthenticated).toBe(false);
     expect(localStorage.getItem(ACCESS_TOKEN_KEY)).toBeNull();
-    // The user is sent to the login page, and no attempt is made to guess where they were.
     expect(redirects).toHaveLength(1);
   });
 
@@ -210,7 +203,6 @@ describe('auth store', () => {
       return useAuthStore();
     }
 
-    /** The token the API signs for a borrowed role: one role plus the caller in `act`. */
     function borrowedToken(role: string): string {
       return makeToken({
         sub: 'u-1',
@@ -305,11 +297,9 @@ describe('auth store', () => {
       expect(auth.impersonatedRole).toBe('operador');
       expect(auth.token).toBe(answer.access_token);
       expect(localStorage.getItem(ACCESS_TOKEN_KEY)).toBe(answer.access_token);
-      // Even the superadmin may not write while wearing somebody else's role.
       expect(auth.canWrite).toBe(false);
       expect(auth.canManageConfiguration).toBe(false);
       expect(auth.canManageUsers).toBe(false);
-      // Nobody who already holds an impersonation token is offered the picker again.
       expect(auth.canImpersonate).toBe(false);
       expect(auth.impersonatable).toEqual([]);
       expect(auth.error).toBeNull();
@@ -329,7 +319,6 @@ describe('auth store', () => {
       await auth.impersonate('lector');
       await expect(auth.impersonate('lector')).resolves.toBe(false);
 
-      // One request in total: the second attempt never leaves the browser.
       expect(calls).toHaveLength(1);
       expect(auth.error).toMatch(/Ya estás suplantando/);
       expect(auth.impersonationNotice).toBe('Suplantando: rol lector');
@@ -345,7 +334,6 @@ describe('auth store', () => {
 
       await auth.impersonate('admin');
 
-      // A fresh store is what a page reload builds: same storage, new instance.
       setActivePinia(createPinia());
       const reloaded = useAuthStore();
       expect(reloaded.isImpersonating).toBe(true);
@@ -355,7 +343,6 @@ describe('auth store', () => {
     });
 
     it('keeps the read-only notice even if the stored metadata was lost', () => {
-      // Only the borrowed token survives: the role still comes from its own `act` claim.
       localStorage.setItem(ACCESS_TOKEN_KEY, borrowedToken('operador'));
       const auth = useAuthStore();
 
@@ -370,7 +357,6 @@ describe('auth store', () => {
       localStorage.setItem(ACCESS_TOKEN_KEY, own);
       const auth = useAuthStore();
       const borrowed = impersonationAnswer('operador');
-      // What `POST /auth/stop-impersonation` answers: a fresh token for the caller's own account.
       const restored = makeToken({
         sub: 'u-1',
         email: 'root@imc.test',
@@ -395,7 +381,6 @@ describe('auth store', () => {
 
       await auth.stopImpersonation();
 
-      // The borrowed token is the bearer the route expects: it goes out before anything is swapped.
       const stopCall = calls.find((call) => call.url.includes('/auth/stop-impersonation'));
       expect(stopCall?.init?.method).toBe('POST');
       expect((stopCall?.init?.headers as Record<string, string>).Authorization).toBe(
@@ -435,8 +420,6 @@ describe('auth store', () => {
 
       await auth.stopImpersonation();
 
-      // The call was made and refused: no audit row this time, but the banner comes down on the
-      // caller's own session anyway.
       expect(refused).toHaveLength(1);
       expect(refused[0]).toContain('/auth/stop-impersonation');
       expect(auth.isImpersonating).toBe(false);
@@ -464,7 +447,6 @@ describe('auth store', () => {
 
       expect(fetchMock).toHaveBeenCalledTimes(1);
       expect(requested[0]).toContain('/auth/stop-impersonation');
-      // With no own token to return to, the borrowed session ends instead of passing for a real one.
       expect(auth.isImpersonating).toBe(false);
       expect(auth.isAuthenticated).toBe(false);
       expect(localStorage.getItem(ACCESS_TOKEN_KEY)).toBeNull();
@@ -526,16 +508,13 @@ describe('auth store', () => {
       const refreshed = superadminToken();
       const fetchMock = vi
         .fn()
-        .mockResolvedValueOnce(emptyResponse(401)) // the borrowed token has expired (7 minutes)
-        .mockResolvedValueOnce(jsonResponse({ access_token: refreshed })) // POST /auth/refresh
-        .mockResolvedValueOnce(jsonResponse({ tree: [] })); // the retry
+        .mockResolvedValueOnce(emptyResponse(401))
+        .mockResolvedValueOnce(jsonResponse({ access_token: refreshed }))
+        .mockResolvedValueOnce(jsonResponse({ tree: [] }));
       vi.stubGlobal('fetch', fetchMock);
 
       await api.get('/item');
 
-      // Impersonation is not renewable: the refresh cookie is the caller's own session, so the
-      // session comes back as the caller. Re-installing the expired token is what made it 401 twice
-      // and throw the user out to the login screen.
       expect(auth.token).toBe(refreshed);
       expect(auth.isImpersonating).toBe(false);
       expect(auth.impersonationNotice).toBeNull();

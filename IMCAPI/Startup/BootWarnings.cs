@@ -2,9 +2,6 @@ namespace IMCAPI.Startup;
 
 public static class BootWarnings
 {
-    /// <summary>
-    /// Configuration that quietly removes a control has to say so in the log the operator reads.
-    /// </summary>
     public static void LogConfigurationWarnings(this WebApplication app)
     {
         var authEnforce = AuthorizationSetup.IsEnforced(app.Configuration);

@@ -3,12 +3,10 @@ using IMCAPI.DB.Entities;
 
 namespace IMCAPI.Services;
 
-/// <summary>Request tenant, or an explicitly selected system tenant outside HTTP.</summary>
 public sealed class TenantScope(IHttpContextAccessor accessor)
 {
     private int? _systemTenant;
 
-    // An import may write to another organization after its destination was authorized by the controller.
     public int? WriteTenantOverride { get; private set; }
 
     public int TenantId => WriteTenantOverride ?? _systemTenant ?? (int.TryParse(accessor.HttpContext?.User.FindFirst("org")?.Value,
@@ -37,10 +35,6 @@ public sealed class TenantScope(IHttpContextAccessor accessor)
         }
     }
 
-    /// <summary>
-    /// Whether the request belongs to the one role that may reach outside its organization: the
-    /// shared vocabulary (tenant 0) is seed data, and only this role may clean it up.
-    /// </summary>
     public bool IsSuperadmin => accessor.HttpContext?.User.IsInRole("superadmin") == true;
 
     public void SelectSystemTenant(int tenantId)

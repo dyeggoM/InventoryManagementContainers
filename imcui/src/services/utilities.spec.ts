@@ -21,9 +21,6 @@ describe('prettyLabel', () => {
 
 describe('formatTimestamp', () => {
   it('writes the date day first, on a 24-hour clock, with every field two digits wide', () => {
-    // The shape, not the hour: the value is the reader's own clock, so only the order, the clock
-    // and the width are fixed. A browser left in en-US rendered this as «11/10/2026, 12:30:00 PM»,
-    // and es-ES without explicit fields left the hour unpadded («7:30:00»).
     expect(formatTimestamp('2026-11-10T12:30:00Z')).toMatch(
       /^\d{2}\/\d{2}\/\d{4}, \d{2}:\d{2}:\d{2}$/,
     );

@@ -1,8 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { nextTick, ref } from 'vue';
 
-// The composable asks Quasar for the screen size and for notifications; both are replaced here so
-// the state machine can be exercised without mounting anything.
 const { screen, feedback } = vi.hoisted(() => ({
   screen: { lt: { md: false } },
   feedback: {
@@ -183,7 +181,6 @@ describe('useTreeEditor', () => {
   it('refuses to save when validation returns a message', async () => {
     const { service } = makeEditor(newCaptured());
 
-    // A controller that always complains, to prove the save never reaches the service.
     const strict = useTreeEditor<Row>({
       service,
       addNew: () => ({ id: 0, label: 'Nuevo ítem', icon: '', children: [] }),
@@ -282,7 +279,7 @@ describe('useTreeEditor', () => {
   });
 
   it('takes the page snapshot into account when deciding what is dirty', async () => {
-    const extra = ref('a'); // a page ref, like the attribute rows the form keeps beside the entry
+    const extra = ref('a');
     const { service } = makeEditor(newCaptured());
     const editor = useTreeEditor<Row>({
       service,
@@ -298,7 +295,7 @@ describe('useTreeEditor', () => {
     await editor.selectData(1);
     expect(editor.isDirty.value).toBe(false);
 
-    extra.value = 'b'; // an attribute row changed on the page
+    extra.value = 'b';
     await nextTick();
     expect(editor.isDirty.value).toBe(true);
   });

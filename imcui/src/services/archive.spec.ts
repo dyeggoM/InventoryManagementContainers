@@ -34,7 +34,6 @@ function row(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   };
 }
 
-/** Stubs fetch and hands back every URL the service asked for. */
 function captureFetch(
   body: unknown = { items: [], page: 1, pageSize: 25, total: 0 },
   status = 200,
@@ -123,8 +122,6 @@ describe('archiveService.list', () => {
     const result = await archiveService.list({ page: 2, pageSize: 10 });
 
     expect(result.items).toHaveLength(1);
-    // The envelope said nothing: the request's own numbers are the truth, and an absent total stays
-    // unknown — treating the page length as the total is what made the pager think it was at the end.
     expect(result).toMatchObject({ page: 2, pageSize: 10, total: null });
     expect(result.hasMore).toBeUndefined();
   });

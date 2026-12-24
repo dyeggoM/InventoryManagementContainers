@@ -1,6 +1,4 @@
 <template>
-  <!-- The page is Spanish and the document says so; the product name in the header is not, and it
-       says so itself. -->
   <q-layout view="lHh Lpr lFf">
     <q-page-container>
       <q-page class="flex flex-center login-page">
@@ -54,7 +52,6 @@
               </template>
             </q-input>
 
-            <!-- The failure has to be visible where the form is, not only as a toast. -->
             <div
               v-if="message"
               class="login-error q-pa-sm rounded-borders"
@@ -98,11 +95,9 @@ const router = useRouter();
 const email = ref('');
 const password = ref('');
 const showPassword = ref(false);
-/** Set when the form itself refuses to submit, before the API is even called. */
 const localError = ref<string | null>(null);
 
 const message = computed(() => localError.value ?? auth.error);
-/** The guard sent the user here from somewhere: say why before they type. */
 const expired = computed(
   () => typeof route.query.redirect === 'string' && route.query.redirect !== '',
 );
@@ -117,7 +112,6 @@ async function submit(): Promise<void> {
   const signedIn = await auth.login(email.value.trim(), password.value);
   if (!signedIn) return;
 
-  // Only a same-origin path is honoured: the query string must not become an open redirect.
   await router.replace(safeRedirectTarget(route.query.redirect));
 }
 </script>

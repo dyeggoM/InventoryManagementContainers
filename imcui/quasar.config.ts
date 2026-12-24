@@ -1,71 +1,28 @@
-// Configuration for your app
-// https://v2.quasar.dev/quasar-cli-vite/quasar-config-file
-
 import { defineConfig } from '#q-app';
 
 export default defineConfig((ctx) => {
   return {
-    // https://v2.quasar.dev/quasar-cli-vite/prefetch-feature
-    // preFetch: true,
-
-    // app boot file (/src/boot)
-    // --> boot files are part of "main.js"
-    // https://v2.quasar.dev/quasar-cli-vite/boot-files
-    // `theme` first: the stored light/dark choice is applied before anything paints.
     boot: ['theme', 'pwa'],
 
-    // https://v2.quasar.dev/quasar-cli-vite/quasar-config-file#css
     css: ['app.scss'],
 
-    // https://github.com/quasarframework/quasar/tree/dev/extras
-    extras: [
-      // 'ionicons-v4',
-      // 'mdi-v7',
-      // 'fontawesome-v7',
-      // 'eva-icons',
-      // 'themify',
-      // 'line-awesome',
-      // 'roboto-font-latin-ext', // this or either 'roboto-font', NEVER both!
+    extras: ['roboto-font', 'material-icons'],
 
-      'roboto-font', // optional, you are not bound to it
-      'material-icons', // optional, you are not bound to it
-    ],
-
-    // https://v2.quasar.dev/quasar-cli-vite/quasar-config-file#build
     build: {
-      target: {
-        // browser: 'baseline-widely-available',
-        // node: 'node22'
-      },
+      target: {},
 
       typescript: {
         strict: true,
         vueShim: true,
-        // extendTsConfig (tsConfig) {}
       },
 
-      // https://v2.quasar.dev/quasar-cli-vite/page-routing-with-vue-router#filename-based-routing
       filenameBasedRouting: true,
 
-      vueRouterMode: 'hash', // available values: 'hash', 'history'
-      // vueRouterBase,
-
-      // publicPath: '/',
-      // define: {},
-      // defineEnv: {}
-      // ignorePublicFolder: true,
-      // minify: false,
-      // distDir
+      vueRouterMode: 'hash',
 
       alias: {
         '@services': ctx.appPaths.resolve.src('services'),
       },
-
-      // viteVuePluginOptions: {},
-
-      // to write components with JSX/TSX:
-      // https://v2.quasar.dev/quasar-cli-vite/handling-vite#jsx-tsx
-      // vueJsx: true,
 
       vitePlugins: [
         [
@@ -82,170 +39,60 @@ export default defineConfig((ctx) => {
       ],
     },
 
-    // https://v2.quasar.dev/quasar-cli-vite/quasar-config-file#devserver
     devServer: {
-      // vueDevtools: true,
-      // https: true,
-      // Listening on every interface is what makes the app testable from a phone or another machine on
-      // the LAN: open http://<this-host-ip>:9000. The API base URL is derived from the page's own
-      // hostname (services/api.ts), so the same build talks to the API on that machine.
       host: '0.0.0.0',
       port: 9000,
-      open: true, // opens browser window automatically
+      open: true,
     },
 
-    // https://v2.quasar.dev/quasar-cli-vite/quasar-config-file#framework
     framework: {
       config: {},
 
-      // iconSet: 'material-icons', // Quasar icon set
-      // The app is written in Spanish. Quasar's language pack is also what writes
-      // `<html lang>` at startup, so leaving it at the default (en-US) overrode index.html's
-      // declaration and left the whole document in English for a screen reader.
       lang: 'es',
 
-      // For special cases outside of where the auto-import strategy can have an impact
-      // (like functional components as one of the examples),
-      // you can manually specify Quasar components/directives to be available everywhere:
       //
-      // components: [],
-      // directives: [],
 
-      // Quasar plugins
       plugins: ['Dialog', 'Notify', 'Dark'],
     },
 
-    // animations: 'all', // --- includes all animations
-    // https://v2.quasar.dev/options/animations
     animations: [],
 
-    // https://v2.quasar.dev/quasar-cli-vite/quasar-config-file#sourcefiles
     sourceFiles: {
-      // Our own registration, so a new version can be announced instead of reloading under the user.
-      // Kept out of the commented block below because a disabled file is dead code that still breaks
-      // `vue-tsc --noEmit`.
       pwaRegisterServiceWorker: 'src-pwa/register-sw',
     },
 
-    // https://v2.quasar.dev/quasar-cli-vite/developing-ssr/configuring-ssr
     ssr: {
-      /**
-       * The default port that the production server should use
-       * (gets superseded if process.env.PORT is specified at runtime)
-       */
       prodPort: 3000,
-      middlewares: [
-        'render', // keep this as last one
-      ],
-
-      // clientSideRenderingRoutes: [],
-      // noPreloadTagRoutes: [],
-      // manualStoreSerialization: true,
-      // manualStoreSsrContextInjection: true,
-      // manualStoreHydration: true,
-      // manualPostHydrationTrigger: true,
-      // prodScriptNamedExport: false,
-
-      // extendSSRPackageJson (pkgJson) {},
-      // extendSSRManifestJson (json) {},
-      // extendSSRWebserverConf (rolldownConf) {},
-
-      // pwa: true,
-      // pwaOfflineHtmlFilename: 'offline.html', // do NOT use index.html as name!
-      // extendSSRGenerateSWOptions (cfg) {},
-      // extendSSRInjectManifestOptions (cfg) {},
+      middlewares: ['render'],
     },
 
-    // https://v2.quasar.dev/quasar-cli-vite/developing-ssg/configuring-ssg
-    ssg: {
-      // onSsgRendererError: 'abort',
-      // ssgRendererConcurrency: 1,
-      // ssgRendererRetryCount: 0,
-      // ssgRendererRetryDelay: 1000,
-      // ssgRendererDirectoryIndexes: true,
-      // error404HtmlFilename: '404.html',
-      // clientSideRenderingHtmlFilename: 'csr.html',
-      // clientSideRenderingRoutes: [],
-      // noPreloadTagRoutes: []
-      // extendSSGRendererConf (rolldownConf) {},
-      // extendSSGManifestJson (json) {},
-      // manualStoreSerialization: true,
-      // manualStoreSsrContextInjection: true,
-      // manualStoreHydration: true,
-      // manualPostHydrationTrigger: true,
-      // pwa: true,
-      // pwaOfflineHtmlFilename: 'offline.html',
-      // extendSSGGenerateSWOptions (cfg) {},
-      // extendSSGInjectManifestOptions (cfg) {},
-    },
+    ssg: {},
 
-    // https://v2.quasar.dev/quasar-cli-vite/developing-pwa/configuring-pwa
     pwa: {
-      workboxMode: 'GenerateSW', // 'GenerateSW' or 'InjectManifest'
-      // swFilename: 'sw.js',
-      // manifestFilename: 'manifest.json',
-      // extendPWAManifestJson (json) {},
-      // useCredentialsForManifestTag: true,
-      // injectPWAMetaTags: false,
-      // extendPWACustomSWConf (rolldownConf) {},
-      // extendPWAGenerateSWOptions (cfg) {},
-      // extendPWAInjectManifestOptions (cfg) {},
-      // extendPWASwTsConfig (tsConfig) {}
+      workboxMode: 'GenerateSW',
     },
 
-    // https://v2.quasar.dev/quasar-cli-vite/developing-cordova-apps/configuring-cordova
     cordova: {},
 
-    // https://v2.quasar.dev/quasar-cli-vite/developing-capacitor-apps/configuring-capacitor
     capacitor: {
       hideSplashscreen: true,
     },
 
-    // https://v2.quasar.dev/quasar-cli-vite/developing-electron-apps/configuring-electron
     electron: {
-      // extendElectronMainConf (rolldownConf) {},
-      // extendElectronPreloadConf (rolldownConf) {},
-      // extendElectronPackageJson (pkgJson) {},
-
-      // Electron preload scripts (if any) from /src-electron, WITHOUT file extension
       preloadScripts: ['electron-preload'],
 
-      // specify the debugging port to use for the Electron app when running in development mode
       inspectPort: 5858,
 
-      bundler: 'packager', // 'packager' or 'builder'
+      bundler: 'packager',
 
-      packager: {
-        // https://github.com/electron-userland/electron-packager/blob/master/docs/api.md#options
-        // OS X / Mac App Store
-        // appBundleId: '',
-        // appCategoryType: '',
-        // osxSign: '',
-        // protocol: 'myapp://path',
-        // Windows only
-        // win32metadata: { ... }
-      },
+      packager: {},
 
       builder: {
-        // https://www.electron.build/configuration
-
         appId: 'imcui',
       },
     },
 
-    // https://v2.quasar.dev/quasar-cli-vite/developing-browser-extensions/configuring-bex
     bex: {
-      // extendBexScriptsConf (rolldownConf) {},
-      // extendBexManifestJson (json) {},
-
-      /**
-       * The list of extra scripts (js/ts) not in your bex manifest that you want to
-       * compile and use in your browser extension. Maybe dynamic use them?
-       *
-       * Each entry in the list should be a relative filename to /src-bex/
-       *
-       * @example [ 'my-script.ts', 'sub-folder/my-other-script.js' ]
-       */
       extraScripts: [],
     },
   };

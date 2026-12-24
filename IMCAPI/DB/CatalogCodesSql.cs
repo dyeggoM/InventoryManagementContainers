@@ -1,20 +1,7 @@
 namespace IMCAPI.DB;
 
-/// <summary>
-/// The code/label contract, applied to catalog data: <c>Code</c> is the stable identity
-/// (today's former label, never translated), <c>Label</c> is the display text (Spanish).
-/// One script serves both paths so they cannot diverge: <see cref="DatabaseSeeder.SeedConfiguration"/>
-/// runs it on a fresh database right after <c>seed.sql</c>, and the <c>ConstantCodes</c> migration
-/// runs it on a database that was seeded before the column existed — with <c>seed.sql</c> still
-/// writing the former labels and no <c>Code</c>, both routes land on the same rows.
-/// </summary>
 public static class CatalogCodesSql
 {
-    /// <summary>
-    /// Statements to run in order. Keep them together: a database that got only one of the two
-    /// steps would carry Spanish labels with Spanish codes, which is exactly the identity bug
-    /// this contract removes.
-    /// </summary>
     public const string BackfillAndTranslate = $$"""
         -- 1. Backfill: the label a row was seeded with is its identity. Codes are never translated.
         UPDATE Constants SET "Code" = "Label" WHERE "Code" = '' OR "Code" IS NULL;

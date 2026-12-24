@@ -1,6 +1,4 @@
 <template>
-  <!-- Every visible string in this panel is Spanish, which it inherits from the document: neither
-       the panel nor the dialog it opens needs a language mark of its own. -->
   <div class="import-panel">
     <div class="row items-center q-gutter-sm q-mb-md">
       <div class="text-subtitle1 text-weight-medium">Importar desde Excel</div>
@@ -28,7 +26,6 @@
       />
     </div>
 
-    <!-- Step one: the file. Nothing is sent anywhere until Analizar is pressed. -->
     <div
       class="picker"
       :class="$q.screen.lt.sm ? 'column q-gutter-y-sm' : 'row q-gutter-sm items-start'"
@@ -76,8 +73,6 @@
       {{ notice }}
     </q-banner>
 
-    <!-- A refused correction must not vanish: a red row that stays red looks like a button that
-         did nothing. The server says which line it refused and why. -->
     <q-banner v-if="correctionIssues.length" dense class="corrections-warning q-mt-md">
       <template v-slot:avatar><q-icon name="report_problem" /></template>
       <div class="text-caption text-weight-medium">El servidor no aplicó estas correcciones</div>
@@ -112,8 +107,6 @@
         <span>{{ summary?.skipped ?? 0 }} descartadas</span>
       </div>
 
-      <!-- The filters narrow the view, never the file: what the button sends is counted below the
-           tree, over every row, whatever is on screen. -->
       <div
         class="filters q-mt-sm"
         :class="$q.screen.lt.sm ? 'column q-gutter-y-sm' : 'row items-center q-gutter-x-sm'"
@@ -204,9 +197,6 @@
             >
               <q-icon name="folder_open" size="16px" class="text-grey-6" />
               <span class="group-name text-body2 text-weight-medium">{{ group.name }}</span>
-              <!-- The proposal is a chip, not another sentence: it has to be seen before the button
-                   is pressed, and a note reads like every other explanation. Warning, never
-                   negative — the rows are placed where the header says; this only says "look". -->
               <q-chip
                 v-if="group.suggestion"
                 dense
@@ -223,15 +213,10 @@
               </span>
             </div>
 
-            <!-- A group that a rule placed carries one line saying why: full text, it is the
-                 explanation, not a label to be shortened. -->
             <div v-if="group.note" class="group-note text-caption">
               {{ group.note }}
             </div>
 
-            <!-- One row of markup, two layouts: a line above `sm`, a card below it. A red or yellow
-                 row can be corrected before importing, so tapping it opens the editor; a green row
-                 is already importable and opens nothing. -->
             <div
               v-for="row in group.rows"
               :key="row.item.key"
@@ -257,8 +242,6 @@
                   @click.stop
                   @update:model-value="(value: boolean | null) => setIncluded(row, value === true)"
                 >
-                  <!-- The API keys the exclusion on the code: a row without one cannot be unticked
-                       on its own, so the box is disabled and says why instead of lying. -->
                   <q-tooltip v-if="!row.item.code">
                     Sin código no se puede excluir por separado: la importación descarta por código.
                   </q-tooltip>
@@ -269,8 +252,6 @@
                   {{ STATUS_LABELS[row.item.status] }}
                 </q-badge>
                 <span class="item-label text-body2">{{ row.item.label || '(sin nombre)' }}</span>
-                <!-- What the user touched, so the tree says which rows no longer say what the file
-                     says. The chip is the mark; the undo button is the way back. -->
                 <q-chip
                   v-if="isCorrected(row.item)"
                   dense
@@ -362,10 +343,6 @@
       </div>
     </template>
 
-    <!-- The row editor. Two halves: what the file says on top (its own header row and the row
-         itself, in the file's column order), and what would be imported below, editable. Only a
-         red or yellow row reaches it. Full screen below `sm`, where a spreadsheet row does not fit
-         a phone and is scrolled sideways instead. -->
     <q-dialog
       v-model="editorOpen"
       :maximized="$q.screen.lt.sm"
@@ -392,8 +369,6 @@
 
         <q-card-section class="editor-body">
           <div class="editor-label text-caption text-grey-7">El archivo dice</div>
-          <!-- A 390px phone cannot show every column: the row scrolls sideways, and a scroll
-               container that is not focusable cannot be scrolled without a mouse. -->
           <div
             class="file-sheet-scroll"
             tabindex="0"
@@ -421,10 +396,6 @@
           <div class="editor-label text-caption text-grey-7 q-mt-md">
             Lo que se importará · editable
           </div>
-          <!-- The same form the inventory uses to create an item: an imported record must be
-               editable with the fields it was created with, or the import writes items the app
-               cannot fix. `mode="group"` is what changes meaning: here the second field is the
-               subcategory the row will be created under, not an item id. -->
           <div class="editor-form">
             <item-editor
               v-model:label="editor.draft.label"
@@ -497,19 +468,6 @@ import {
 } from '@services/import';
 import { useFeedback } from '../../composables/useFeedback';
 
-/**
- * The spreadsheet import: a file, the tree it describes with each row coloured, and one button.
- *
- * Preview and import are two calls on purpose (see `ImportController`). The preview writes nothing
- * and is the only thing that decides colours; the import is the user's decision, and it sends the
- * green rows, the yellow rows still ticked, and the codes of the yellow rows that were unticked.
- *
- * A red or yellow row can be corrected before it is imported. The editor shows the file's own row
- * on top and the item as it would be imported below; saving posts a new preview that carries every
- * correction made so far, so the tree stays the server's answer and never a local guess. The same
- * list rides along on the import, because the write must be the sum of what the user fixed.
- */
-
 const emit = defineEmits<{ imported: [ImportOutcome] }>();
 
 const feedback = useFeedback();
@@ -520,24 +478,10 @@ const STATUS_LABELS: Record<ImportStatus, string> = {
   red: 'rojo',
 };
 
-/**
- * The attribute whose value the name field above the form carries. It is also one of the seven the
- * importer derives, and the two are the same cell on the wire, so its attribute row is left out:
- * two fields for one value can only end up disagreeing.
- *
- * It is a **code**, like every other key of the attribute map: Configuration may call it
- * «Descripción» and this constant does not move.
- */
 const DESCRIPTION_CODE = 'Description';
 
-/**
- * The attribute governed by the correction's `code` property — the one the uniqueness check
- * validates. A disagreeing `attributes.Code` is reported by the API instead of written, so this row
- * edits `code`, never the attribute map.
- */
 const CODE_CODE = 'Code';
 
-/** The seven fields the importer derives from a row, as attribute codes. */
 const DERIVED_CODES = [
   DESCRIPTION_CODE,
   'Brand',
@@ -554,14 +498,11 @@ interface Counts {
   red: number;
 }
 
-/** One preview row with the names it hangs from, so filtering and counting are a flat pass. */
 interface FlatRow {
   sheet: string;
   groupIndex: number;
   group: string;
-  /** The group's own explanation, when the API placed it by a rule rather than by its name. */
   groupNote: string | null;
-  /** The similarity proposal behind that explanation, when there is one. */
   groupSuggestion: ImportSuggestion | null;
   item: ImportItem;
 }
@@ -583,42 +524,27 @@ interface VisibleSheet {
   groups: VisibleGroup[];
 }
 
-/**
- * What the dialog edits, and what a correction is measured against.
- *
- * `draft` is what the user sees; `baseline` is the row as the file wrote it. A correction is the
- * **difference** between the two, never the whole form: sending every field on every save would turn
- * the file's own values into edits and make the import's "corrections applied" count meaningless.
- * The baseline is the file's, not the saved correction's, so reopening a corrected row and saving it
- * again re-sends the same edit instead of dropping it.
- */
 interface Baseline {
   label: string;
   code: string;
   subcategory: string;
-  /** Attribute label -> the value the row carries, with no correction applied. */
   attributes: Record<string, string>;
 }
 
-/** The half the user types: the item's name, the group it goes under, and its attribute rows. */
 interface Draft {
   label: string;
   subcategory: string;
   attributes: Attributes[];
 }
 
-/** The open editor: the item it corrects, the file's row to show, and the fields being typed. */
 interface Editor {
   key: string;
   row: number;
   source: string;
   category: string;
   group: string;
-  /** Whether this row already carries a correction, which is what the undo button keys on. */
   corrected: boolean;
-  /** The file's header row for this item's sheet, in the file's column order. */
   headers: string[];
-  /** The file's values, keyed by that same header. An absent cell reads as empty. */
   values: Record<string, string>;
   baseline: Baseline;
   draft: Draft;
@@ -627,33 +553,20 @@ interface Editor {
 const file = ref<File | null>(null);
 const preview = ref<ImportPreview | null>(null);
 const result = ref<ImportOutcome | null>(null);
-/** How many codes the last run left out at the user's request; the API reports classes, not codes. */
 const lastSkipped = ref(0);
 const analysing = ref(false);
 const importing = ref(false);
-/** A preview is being re-run with a correction; the editor and the tree both wait for it. */
 const saving = ref(false);
 const errorMessage = ref<string | null>(null);
 const notice = ref<string | null>(null);
 
-/** The item keys the user unticked. Checked is the default; this is the exception list. */
 const skippedKeys = ref<string[]>([]);
 
-/**
- * Every correction made in this session, keyed by `source|row` — the pair the API needs, because a
- * row number alone repeats across the file's sheets. The value is the correction itself, which is
- * what both the next preview and the import send.
- */
 const corrections = ref<Record<string, ImportCorrection>>({});
 
 const editorOpen = ref(false);
-/** The open editor, `null` when there is none. A copy: the tree may be replaced under it. */
 const editor = ref<Editor | null>(null);
 
-/**
- * The attribute half of Configuration, read the same way the inventory reads it. The dialog is a
- * form over an item, so an attribute the app can create must be an attribute the import can correct.
- */
 const {
   attributes: attributeEntries,
   lists: attributeLists,
@@ -666,10 +579,8 @@ const {
 });
 
 const auth = useAuthStore();
-// Adding a value to Configuration is an admin's write, and never while impersonating.
 const canManageConfiguration = computed(() => auth.canManageConfiguration);
 
-/** The copy of the form. This dialog words the two fields whose meaning changes with `mode`. */
 const editorCopy: Partial<ItemEditorCopy> = {
   details: 'El ítem',
   name: 'Descripción',
@@ -680,12 +591,10 @@ const editorCopy: Partial<ItemEditorCopy> = {
   attributes: 'Atributos',
 };
 
-/** A row cannot be imported without a description: the field says so before the save button does. */
 const descriptionRule = (value: string) =>
   value.trim().length > 0 || 'Escribe una descripción para poder importar la fila.';
 
 onMounted(() => {
-  // The form is built from Configuration; a failure is reported where it happens, not on open.
   void (async () => {
     try {
       await loadCatalogue();
@@ -722,10 +631,6 @@ const rows = computed<FlatRow[]>(() => {
 
 const summary = computed(() => preview.value?.summary ?? null);
 
-/**
- * Every correction the server refused, from the preview and from the import, without repeating one
- * that both said. A refused correction that nobody renders looks like a button that did nothing.
- */
 const correctionIssues = computed<string[]>(() => {
   const issues = new Set<string>();
   for (const issue of preview.value?.correctionIssues ?? []) issues.add(issue);
@@ -750,7 +655,6 @@ const codeTotals = computed(() => {
 });
 
 function matchesStatus(status: ImportStatus): boolean {
-  // Neither chip on: every colour. Both on: the union, which is what a pair of switches means.
   if (!onlyRed.value && !onlyYellow.value) return true;
   return (onlyRed.value && status === 'red') || (onlyYellow.value && status === 'yellow');
 }
@@ -778,7 +682,6 @@ function skippedSectionsOf(sheetName: string): number {
   return preview.value?.sheets.find((sheet) => sheet.name === sheetName)?.skippedSections ?? 0;
 }
 
-/** The tree as it is shown: only the rows that pass the filters, counted as shown. */
 const visibleSheets = computed<VisibleSheet[]>(() => {
   const sheets: VisibleSheet[] = [];
   const byKey = new Map<string, VisibleSheet>();
@@ -820,7 +723,6 @@ const visibleSheets = computed<VisibleSheet[]>(() => {
   return sheets;
 });
 
-/** The marker repeats the API's own rule: any red makes the level red, else any yellow, else green. */
 function statusOf(counts: Counts): ImportStatus {
   if (counts.red > 0) return 'red';
   if (counts.yellow > 0) return 'yellow';
@@ -839,10 +741,6 @@ function statusLabel(counts: Counts): string {
   return STATUS_LABELS[statusOf(counts)];
 }
 
-/**
- * The chip's whole text. It says *sugerencia* on purpose: the rows are already where the header
- * points, so the reader must not think the import renamed anything.
- */
 function suggestionLabel(suggestion: ImportSuggestion): string {
   return `Sugerencia · ${suggestion.percent}%`;
 }
@@ -858,21 +756,10 @@ function setIncluded(row: FlatRow, included: boolean): void {
   skippedKeys.value = [...keys];
 }
 
-/* --------------------------------------------------------------------------------------------
- * Correcting a row
- *
- * The server decides; the panel asks. Saving posts a new preview with every correction made so far
- * and re-renders the tree it answers with, so a red row that becomes importable is green because
- * the server said so, not because the panel hoped it would. `source|row` is the identity: the same
- * line number exists in more than one sheet, and a correction without its sheet is ambiguous.
- * ------------------------------------------------------------------------------------------ */
-
-/** The identity of a row across the file, and the key of its correction. */
 function correctionKey(source: string | null | undefined, row: number): string {
   return `${(source ?? '').trim()}|${row}`;
 }
 
-/** A green row is already importable: it has nothing to correct, so it opens nothing. */
 function isEditable(row: FlatRow): boolean {
   return row.item.status !== 'green';
 }
@@ -881,39 +768,24 @@ function isCorrected(item: ImportItem): boolean {
   return correctionKey(item.source, item.row) in corrections.value;
 }
 
-/** The file's header row for this item, in the file's own column order. */
 function fileHeadersOf(item: ImportItem): string[] {
   const declared = preview.value?.sourceHeaders?.[item.source ?? ''] ?? [];
   const headers = declared.length > 0 ? declared : Object.keys(item.raw ?? {});
-  // An unnamed column has no label to print; its value still has its place in the file's order.
   return headers.filter((header) => header.trim().length > 0);
 }
 
-/** The corrections, in a stable order, so two identical payloads look identical. */
 function sortedCorrections(list: ImportCorrection[]): ImportCorrection[] {
   return list.toSorted(
     (left, right) => (left.source ?? '').localeCompare(right.source ?? '') || left.row - right.row,
   );
 }
 
-/** Every correction made so far, ordered: what the next preview and the import both send. */
 const correctionList = computed(() => sortedCorrections(Object.values(corrections.value)));
 
-/**
- * The item's name as the file gives it: its own description cell, never `label`, which the API fills
- * with a display fallback (the code) for a row that has none — editing that would write a code as a
- * name.
- */
 function fileLabelOf(item: ImportItem): string {
   return descriptionFromRaw(item) ?? item.label;
 }
 
-/**
- * The attribute rows the dialog shows, as **codes**. Configuration's own attributes come first, in
- * its order; the seven fields the importer derives are added even when Configuration does not
- * define them, because a value the import writes into an attribute the form cannot reach is a value
- * nobody can fix. `Description` is left out on purpose: the name field above **is** that value.
- */
 function attributeCodesFor(item: ImportItem, saved: Record<string, string>): string[] {
   const codes: string[] = [];
   const seen = new Set<string>([DESCRIPTION_CODE]);
@@ -924,12 +796,10 @@ function attributeCodesFor(item: ImportItem, saved: Record<string, string>): str
   };
   for (const entry of attributeEntries.value) add(entry.code);
   for (const code of DERIVED_CODES) add(code);
-  // A correction can carry an attribute Configuration has stopped defining; it must still be seen.
   for (const code of Object.keys(saved)) add(code);
   return codes;
 }
 
-/** One attribute value: the field the importer derives it into, or the row's own cell for it. */
 function valueFromRow(item: ImportItem, cells: Record<string, string>, code: string): string {
   const derived = derivedValue(item, code);
   if (derived) return derived;
@@ -937,7 +807,6 @@ function valueFromRow(item: ImportItem, cells: Record<string, string>, code: str
   return cell || derived || '';
 }
 
-/** The seven the importer derives, keyed by the attribute code the item is created with. */
 function derivedValue(item: ImportItem, code: string): string | null {
   switch (code) {
     case DESCRIPTION_CODE:
@@ -959,11 +828,6 @@ function derivedValue(item: ImportItem, code: string): string | null {
   }
 }
 
-/**
- * A cell by its header: a file writes `MARCA`, Configuration calls it «Marca» and the code is
- * `Brand`. The contract resolves a header by label **or** code, so both are tried, folded so case
- * and accents do not matter.
- */
 function cellForHeader(cells: Record<string, string>, code: string, label: string): string {
   const wanted = new Set([fold(code), fold(label)]);
   for (const [header, value] of Object.entries(cells)) {
@@ -980,7 +844,6 @@ function fold(text: string): string {
     .toLowerCase();
 }
 
-/** The attribute rows of the row being edited, with whatever this session already corrected. */
 function attributeRowsOf(item: ImportItem, saved: Record<string, string> = {}): Attributes[] {
   const cells = item.raw ?? {};
   return attributeCodesFor(item, saved).map((code) => ({
@@ -989,7 +852,6 @@ function attributeRowsOf(item: ImportItem, saved: Record<string, string> = {}): 
   }));
 }
 
-/** The row as the file wrote it: the yardstick every correction is measured against. */
 function baselineOf(item: ImportItem): Baseline {
   const baseline: Baseline = {
     label: fileLabelOf(item),
@@ -1001,11 +863,6 @@ function baselineOf(item: ImportItem): Baseline {
   return baseline;
 }
 
-/**
- * The groups a row can be put under: every group the file already produces, plus this row's own so
- * the select never shows a blank. A name the file never meant is still typeable — `mode="group"`
- * lets the field carry a new subcategory, which is how one is named that the configuration lacks.
- */
 const groupOptions = computed<{ label: string; value: string }[]>(() => {
   const names: string[] = [];
   const seen = new Set<string>();
@@ -1021,7 +878,6 @@ const groupOptions = computed<{ label: string; value: string }[]>(() => {
   const current = editor.value;
   if (current) {
     add(current.draft.subcategory);
-    // A row the file does not place anywhere keeps the cell it was written in.
     if (!current.draft.subcategory.trim()) add(current.baseline.subcategory);
   }
   return names.map((name) => ({ label: name, value: name }));
@@ -1057,10 +913,6 @@ function closeEditor(): void {
   editor.value = null;
 }
 
-/**
- * Re-runs the preview with exactly this list of corrections and keeps the server's answer. Returns
- * whether it landed: the editor only closes on a real answer.
- */
 async function applyCorrections(list: ImportCorrection[], message: string): Promise<boolean> {
   const picked = file.value;
   if (!picked) return false;
@@ -1077,8 +929,6 @@ async function applyCorrections(list: ImportCorrection[], message: string): Prom
     }
     corrections.value = next;
 
-    // A corrected subcategory can move a row to another category, which changes its key: a stale
-    // skipped key would keep a row unticked in a group that no longer holds it.
     const live = new Set(rows.value.map((row) => row.item.key));
     skippedKeys.value = skippedKeys.value.filter((key) => live.has(key));
 
@@ -1093,24 +943,18 @@ async function applyCorrections(list: ImportCorrection[], message: string): Prom
   }
 }
 
-/** Saves the row being edited: one correction, plus the ones already made in this session. */
 async function saveEditor(): Promise<void> {
   const current = editor.value;
   if (!current || saving.value) return;
 
-  // The description is what makes a red row importable; an empty one is refused by the server, so
-  // the editor refuses to send it first.
   if (!current.draft.label.trim()) return;
 
   const next: Record<string, ImportCorrection> = { ...corrections.value };
   const correction = correctionOf(current);
   const alreadyCorrected = current.key in next;
   if (correction) next[current.key] = correction;
-  // Nothing left to say: the row goes back to the file, which is the correction being dropped.
   else delete next[current.key];
 
-  // Nothing said before and nothing to say now: the dialog has nothing to ask the server for, and a
-  // round trip that changes nothing would only report a correction nobody made.
   if (!correction && !alreadyCorrected) {
     closeEditor();
     return;
@@ -1125,20 +969,10 @@ async function saveEditor(): Promise<void> {
     closeEditor();
 }
 
-/** The value of one attribute row, trimmed; an absent row reads as empty. */
 function attributeValue(rows: Attributes[], code: string): string {
   return (rows.find((row) => row.code.trim() === code)?.value ?? '').trim();
 }
 
-/**
- * The attribute map of a correction: **only the rows the user changed**, keyed by the attribute
- * code the API stores. An untouched attribute is absent, so the file keeps its own value; a cleared
- * one goes out as `""`, which is how the API removes it. Sending every row would turn the file into
- * a correction of itself and the import's count of applied corrections would stop meaning anything.
- *
- * `Description` and `Code` never appear here: they have their own properties (`label` and `code`),
- * and a second copy could only disagree with the one that decides.
- */
 function changedAttributes(current: Editor): Record<string, string> {
   const changed: Record<string, string> = {};
   for (const row of current.draft.attributes) {
@@ -1151,11 +985,6 @@ function changedAttributes(current: Editor): Record<string, string> {
   return changed;
 }
 
-/**
- * The correction a draft describes: the difference from the file, and nothing else. `null` when the
- * user changed nothing — a correction that says nothing is not a correction, and counting it as one
- * would make the import report edits nobody made.
- */
 function correctionOf(current: Editor): ImportCorrection | null {
   const correction: ImportCorrection = { row: current.row };
   const source = current.source.trim();
@@ -1173,16 +1002,11 @@ function correctionOf(current: Editor): ImportCorrection | null {
   const attributes = changedAttributes(current);
   if (Object.keys(attributes).length > 0) correction.attributes = attributes;
 
-  // `row` and `source` identify the line; with nothing else there is nothing to apply.
   return Object.keys(correction).some((key) => key !== 'row' && key !== 'source')
     ? correction
     : null;
 }
 
-/**
- * Back to the file's value, one button, no confirmation: the correction is dropped and the preview
- * is asked again without it, so the tree cannot keep showing an edit the server no longer has.
- */
 async function undoCorrection(item: ImportItem): Promise<void> {
   const key = correctionKey(item.source, item.row);
   if (saving.value || !(key in corrections.value)) return;
@@ -1197,7 +1021,6 @@ async function undoCorrection(item: ImportItem): Promise<void> {
   );
 }
 
-/** The editor's own undo: the same correction, dropped, with the editor closing behind it. */
 async function undoEditor(): Promise<void> {
   const current = editor.value;
   if (!current) return;
@@ -1214,7 +1037,6 @@ const yellowSelected = computed(
   () => rows.value.filter((row) => row.item.status === 'yellow' && !isSkipped(row)).length,
 );
 
-/** What the button promises: every green row plus the yellow rows still ticked. Reds never count. */
 const importCount = computed(
   () => rows.value.filter((row) => row.item.status === 'green').length + yellowSelected.value,
 );
@@ -1223,12 +1045,10 @@ const importLabel = computed(() =>
   importCount.value === 1 ? 'Importar 1 elemento' : `Importar ${importCount.value} elementos`,
 );
 
-/** The codes of the unticked yellows, deduplicated by the service before they go out. */
 const skipCodes = computed<string[]>(() => {
   const codes: string[] = [];
   for (const row of rows.value) {
     if (row.item.status !== 'yellow' || !isSkipped(row)) continue;
-    // A yellow row without a code cannot be unticked, so it contributes nothing here.
     if (row.item.code) codes.push(row.item.code);
   }
   return codes;
@@ -1239,7 +1059,6 @@ function toggleCodeFilter(which: 'with' | 'without'): void {
   else onlyWithoutCode.value = !onlyWithoutCode.value;
 }
 
-/** The line under the result card, in the order the user reads it. */
 const resultFacts = computed<{ label: string; value: number }[]>(() => {
   const outcome = result.value;
   if (!outcome) return [];
@@ -1259,13 +1078,11 @@ function formatSize(bytes: number): string {
 }
 
 function onFile(value: unknown): void {
-  // QFile hands back a FileList when `multiple` is set; this picker takes one book at a time.
   file.value = value instanceof File ? value : null;
   preview.value = null;
   result.value = null;
   lastSkipped.value = 0;
   skippedKeys.value = [];
-  // A different file has different rows: a correction keyed to the old one would point at nothing.
   corrections.value = {};
   closeEditor();
   errorMessage.value = null;
@@ -1282,8 +1099,6 @@ async function analyse(): Promise<void> {
   result.value = null;
   closeEditor();
   try {
-    // Re-analysing the same file keeps what the user fixed: the tree is the sum of their edits, so
-    // the corrections go out with the file every time.
     preview.value = await importService.preview(picked, correctionList.value);
     skippedKeys.value = [];
     if (preview.value.summary.rows === 0) {
@@ -1309,13 +1124,9 @@ async function runImport(): Promise<void> {
   try {
     const codes = skipCodes.value;
     const request: ImportRequest = {
-      // No yellow row still ticked means the whole class is left out, which is what the API's own
-      // `skippedYellow` was built to report.
       includeYellow: yellowSelected.value > 0,
       skipCodes: codes,
     };
-    // The write must be the sum of what the user fixed: without this the import would recreate the
-    // rows the file describes and quietly drop every correction the tree is showing.
     if (correctionList.value.length > 0) request.corrections = correctionList.value;
 
     const outcome = await importService.run(picked, request);
@@ -1326,8 +1137,6 @@ async function runImport(): Promise<void> {
         ? 'Se importó 1 elemento.'
         : `Se importaron ${outcome.createdItems} elementos.`,
     );
-    // The inventory page reads the tree when it mounts (`inventory.vue`), so what it shows next is
-    // already the post-import tree; the event is for a host that keeps one loaded meanwhile.
     emit('imported', outcome);
   } catch (error) {
     errorMessage.value = getErrorMessage(error);

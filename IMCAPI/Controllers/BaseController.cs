@@ -24,7 +24,6 @@ namespace IMCAPI.Controllers
         [ProducesResponseType(StatusCodes.Status200OK)]
         [ProducesResponseType(StatusCodes.Status204NoContent)]
         [ProducesResponseType(StatusCodes.Status500InternalServerError)]
-        //[AllowAnonymous]
         public virtual IActionResult TestEndpoint()
         {
             var methodName = $"{GetType().Name}.{MethodBase.GetCurrentMethod()!.Name}";
@@ -180,9 +179,6 @@ namespace IMCAPI.Controllers
             try
             {
                 _logger.Log(LogLevel.Information, $"Inicio: {methodName}");
-                // The repository says whether it found a row it could delete: answering 204 for a
-                // row that does not exist (or that the caller may not reach) told the client the
-                // delete happened when nothing had.
                 return await _repository.Delete(id) ? NoContent() : NotFound();
             }
             catch (Exception e)
