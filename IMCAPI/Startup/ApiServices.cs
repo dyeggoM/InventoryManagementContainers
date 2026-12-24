@@ -72,5 +72,9 @@ public static class ApiServices
         builder.Services.AddSingleton<ArchiveRetentionSweeper>();
         builder.Services.AddHostedService(provider => provider.GetRequiredService<ArchiveRetentionSweeper>());
         builder.Services.AddScoped<SubcategoryPlacement>();
+        // Hierarchy rules and attribute validation as domain services: they answer domain verdicts,
+        // and each HTTP route translates its verdict into its own answer.
+        builder.Services.AddScoped<ItemHierarchy>();
+        builder.Services.AddScoped<ItemAttributes>();
     }
 }

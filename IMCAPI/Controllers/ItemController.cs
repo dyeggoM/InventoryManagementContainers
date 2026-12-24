@@ -20,7 +20,8 @@ public class ItemController : BaseController<Item>
 {
     private readonly AttachmentStorage _attachments;
     private readonly ApplicationContext _context;
-    private readonly int _maxDepth;
+    private readonly ItemHierarchy _hierarchy;
+    private readonly ItemAttributes _attributes;
     private readonly AuditLogWriter _audit;
     private readonly IConfiguration _configuration;
     private readonly ArchiveRetention _retention;
@@ -28,20 +29,20 @@ public class ItemController : BaseController<Item>
     private readonly IOptions<JsonOptions> _json;
 
     public ItemController(IRepository<Item> repository, ILogger<BaseController<Item>> logger, AttachmentStorage attachments,
-        ApplicationContext context, IConfiguration configuration, AuditLogWriter audit,
-        ArchiveRetention retention, ILogger<ItemController> log,
+        ApplicationContext context, ItemHierarchy hierarchy, ItemAttributes attributes, AuditLogWriter audit,
+        IConfiguration configuration, ArchiveRetention retention, ILogger<ItemController> log,
         IOptions<JsonOptions> json)
         : base(repository, logger)
     {
         _attachments = attachments;
         _context = context;
+        _hierarchy = hierarchy;
+        _attributes = attributes;
         _audit = audit;
         _configuration = configuration;
         _retention = retention;
         _log = log;
         _json = json;
-        // Same resolution as the importer and the serializer's depth: one bound, three readers.
-        _maxDepth = ItemHierarchyLimits.ResolveMaxDepth(configuration);
     }
 
     [HttpPost]
@@ -54,21 +55,14 @@ public class ItemController : BaseController<Item>
     {
         if (data.ParentId is int parentId)
         {
-            var hierarchy = await AnalyzeParentChain(0, parentId);
-            if (hierarchy.AlreadyLooping)
-                return InvalidHierarchy("The parent hierarchy already contains a cycle.");
-            if (hierarchy.Cycle)
-                return InvalidHierarchy("The parent assignment creates a cycle.");
-            if (!hierarchy.ParentExists)
-                return InvalidHierarchy($"Parent item {parentId} does not exist.");
-            var attemptedLevel = hierarchy.ParentLevel + 1;
-            if (attemptedLevel > _maxDepth)
-                return DepthExceeded(attemptedLevel);
+            if (await _hierarchy.ValidatePlacementAsync(0, parentId) is
+                    { Problem: not HierarchyProblem.None } verdict)
+                return HierarchyRefusal(verdict);
         }
 
         // Attributes are catalog data: keys are constant codes and list values are codes too.
-        if (await NormalizeAttributesAsync(data) is { } attributeRefusal)
-            return attributeRefusal;
+        if (await _attributes.NormalizeAsync(data) is { } attributeRefusal)
+            return BadRequestAttributes(attributeRefusal);
 
         // The client may send IsActive, but only delete/restore may control visibility.
         data.IsActive = true;
@@ -104,134 +98,25 @@ public class ItemController : BaseController<Item>
         // client that does not send the bag keeps the one the item already carries. It is also the
         // obvious way around the attribute validation — a null bag must not slip past it.
         if (data.Attributes is null) data.Attributes = existing.Attributes;
-        var subtreeHeight = GetSubtreeHeight(id, await LoadChildrenByParent(), new Dictionary<int, int>(), new HashSet<int>(), _maxDepth);
+        var childrenByParent = await _hierarchy.LoadChildrenByParent();
+        var subtreeHeight = ItemHierarchy.GetSubtreeHeight(id, childrenByParent, new Dictionary<int, int>(), new HashSet<int>(), _hierarchy.MaxDepth);
         if (data.ParentId is int proposedParentId)
         {
-            var hierarchy = await AnalyzeParentChain(id, proposedParentId);
-            if (hierarchy.AlreadyLooping)
-                return InvalidHierarchy("The parent hierarchy already contains a cycle.");
-            if (hierarchy.Cycle)
-                return InvalidHierarchy("The parent assignment creates a cycle.");
-            if (!hierarchy.ParentExists)
-                return InvalidHierarchy($"Parent item {proposedParentId} does not exist.");
-            var rootLevel = hierarchy.ParentLevel + 1;
-            var attemptedLevel = rootLevel + subtreeHeight - 1;
-            if (attemptedLevel > _maxDepth)
-                return DepthExceeded(attemptedLevel);
+            if (await _hierarchy.ValidatePlacementAsync(id, proposedParentId, subtreeHeight - 1) is
+                    { Problem: not HierarchyProblem.None } verdict)
+                return HierarchyRefusal(verdict);
         }
-        else if (subtreeHeight > _maxDepth)
+        else if (subtreeHeight > _hierarchy.MaxDepth)
         {
             return DepthExceeded(subtreeHeight);
         }
 
         // Same contract on update: an unknown code is refused before anything is written, and a
         // value spelled as a label is stored as its code.
-        if (await NormalizeAttributesAsync(data) is { } attributeRefusal)
-            return attributeRefusal;
+        if (await _attributes.NormalizeAsync(data) is { } attributeRefusal)
+            return BadRequestAttributes(attributeRefusal);
 
         return await base.Put(id, data);
-    }
-
-    /// <summary>
-    /// Attribute keys that predate the catalog contract and carry free values: the importer writes
-    /// them and <see cref="Services.ItemImporter.ReadCode"/> reads the item's code back from
-    /// "Code", so they are accepted beside the catalog-driven keys, never inside one.
-    /// </summary>
-    private static readonly HashSet<string> LegacyAttributeKeys = new(StringComparer.Ordinal)
-    {
-        "Code", "Reference", "Serial", "Dimensions",
-    };
-
-    /// <summary>
-    /// The code/label contract on item writes: every key must be the code of an Attribute constant
-    /// (or one of the legacy keys), and a list value must resolve to a constant in the value group
-    /// the key names. A value spelled as a label — or in any case — is normalized to the code and
-    /// stored as the code, the same resolution the importer applies, so renaming or translating a
-    /// label never leaves an item unsaveable. An unknown code is a 400 that names it; the item is
-    /// not written.
-    /// </summary>
-    private async Task<IActionResult?> NormalizeAttributesAsync(Item data)
-    {
-        var (refusal, normalized) = await ResolveAttributesAsync(data.Attributes);
-        if (refusal is not null) return refusal;
-        data.Attributes = normalized;
-        return null;
-    }
-
-    /// <summary>
-    /// Validates one attribute bag and answers the normalized form to store (labels resolved to
-    /// codes, everything else untouched) beside the refusal, if any. Answers (null, original) when
-    /// there is nothing to do.
-    /// </summary>
-    private async Task<(IActionResult? Refusal, string Attributes)> ResolveAttributesAsync(string? attributes)
-    {
-        if (string.IsNullOrWhiteSpace(attributes)) return (null, attributes ?? "");
-        Dictionary<string, string> parsed;
-        try
-        {
-            parsed = JsonSerializer.Deserialize<Dictionary<string, string>>(attributes,
-                new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new();
-        }
-        catch (JsonException)
-        {
-            return (BadRequest(new ProblemDetails
-            {
-                Status = StatusCodes.Status400BadRequest,
-                Title = "Invalid attributes",
-                Detail = "attributes must be a JSON object of string values."
-            }), attributes);
-        }
-
-        var catalog = await _context.Constants.ForOrganization(_context.CurrentTenantId).AsNoTracking()
-            .Where(row => row.IsActive)
-            .Select(row => new { row.Code, row.Label, row.Group, row.ParentId })
-            .ToListAsync();
-        // Attributes are tenant-owned here: the seed copies the vocabulary into every organization.
-        var attributeDefs = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var row in catalog.Where(row => row.Group == "Attribute"))
-            // Keys are codes, period: accepting the display label here would couple stored data to
-            // the language of the day, which is exactly what the code/label contract removes.
-            attributeDefs.TryAdd(row.Code, row.Code);
-        var valuesByGroup = catalog
-            // The one row whose code names its group is the group's root, the shelf the values sit
-            // on — not a value itself, in the importer's catalogue either.
-            .Where(row => row.Code != row.Group)
-            .GroupBy(row => row.Group!, StringComparer.Ordinal)
-            .ToDictionary(group => group.Key, group => group.ToList(), StringComparer.Ordinal);
-
-        foreach (var (key, value) in parsed)
-        {
-            if (!attributeDefs.TryGetValue(key, out var attributeCode))
-            {
-                if (LegacyAttributeKeys.Contains(key)) continue;
-                return (BadRequest(new ProblemDetails
-                {
-                    Status = StatusCodes.Status400BadRequest,
-                    Title = "Unknown attribute",
-                    Detail = $"Attribute '{key}' does not exist in the Attribute catalog."
-                }), attributes);
-            }
-
-            if (string.IsNullOrWhiteSpace(value) || !valuesByGroup.TryGetValue(attributeCode, out var group))
-                continue; // a free-text, number or date attribute: the catalog does not constrain it
-
-            // Same tolerance as the importer — code or label, without case — and always stored as
-            // the code, so renaming or translating a label never leaves an item unsaveable.
-            var code = group.Where(row => string.Equals(row.Code, value, StringComparison.OrdinalIgnoreCase))
-                .Select(row => row.Code).FirstOrDefault()
-                ?? group.Where(row => string.Equals(row.Label, value, StringComparison.OrdinalIgnoreCase))
-                    .Select(row => row.Code).FirstOrDefault();
-            if (code is null)
-                return (BadRequest(new ProblemDetails
-                {
-                    Status = StatusCodes.Status400BadRequest,
-                    Title = "Unknown value",
-                    Detail = $"Value '{value}' is not a code of attribute '{attributeCode}'."
-                }), attributes);
-            if (!string.Equals(code, value, StringComparison.Ordinal)) parsed[key] = code;
-        }
-
-        return (null, JsonSerializer.Serialize(parsed));
     }
 
     public sealed record MoveChildrenRequest(int[]? Ids);
@@ -249,7 +134,7 @@ public class ItemController : BaseController<Item>
 
         var children = await _context.Items.Where(item => request.Ids.Contains(item.Id))
             .ToDictionaryAsync(item => item.Id);
-        var childrenByParent = await LoadChildrenByParent();
+        var childrenByParent = await _hierarchy.LoadChildrenByParent();
         var heights = new Dictionary<int, int>();
         var visited = new HashSet<int>();
         foreach (var childId in request.Ids)
@@ -257,14 +142,12 @@ public class ItemController : BaseController<Item>
             if (childId == id || !visited.Add(childId) || !children.ContainsKey(childId))
                 return InvalidHierarchy($"Child item {childId} does not exist, is repeated, or is the parent.");
 
-            var hierarchy = await AnalyzeParentChain(childId, id);
-            if (hierarchy.AlreadyLooping)
-                return InvalidHierarchy("The parent hierarchy already contains a cycle.");
-            if (hierarchy.Cycle)
-                return InvalidHierarchy($"Child item {childId} would create a cycle.");
-            var attemptedLevel = hierarchy.ParentLevel + GetSubtreeHeight(childId, childrenByParent, heights, new HashSet<int>(), _maxDepth);
-            if (attemptedLevel > _maxDepth)
-                return DepthExceeded(attemptedLevel);
+            var analysis = await _hierarchy.AnalyzeParentChain(childId, id);
+            var height = ItemHierarchy.GetSubtreeHeight(childId, childrenByParent, heights, new HashSet<int>(), _hierarchy.MaxDepth);
+            var verdict = _hierarchy.Evaluate(analysis, height - 1, id);
+            if (verdict.Problem is HierarchyProblem.ExistingCycle or HierarchyProblem.ProposedCycle
+                or HierarchyProblem.DepthExceeded)
+                return HierarchyRefusal(verdict, cycleMessage: _ => $"Child item {childId} would create a cycle.");
         }
 
         // Attaching is a move: report where every piece came from, including roots.
@@ -297,53 +180,6 @@ public class ItemController : BaseController<Item>
         child.UpdatedAt = DateTime.UtcNow;
         await _context.SaveChangesAsync();
         return NoContent();
-    }
-
-    private async Task<(bool Cycle, bool AlreadyLooping, bool ParentExists, int ParentLevel)> AnalyzeParentChain(int itemId, int proposedParentId)
-    {
-        var visited = new HashSet<int>();
-        var currentId = proposedParentId;
-        var parentLevel = 0;
-        while (visited.Add(currentId))
-        {
-            if (itemId != 0 && currentId == itemId) return (true, false, true, parentLevel);
-            var parent = await _context.Items.ForOrganization(_context.CurrentTenantId).AsNoTracking()
-                .Where(item => item.Id == currentId)
-                .Select(item => new { item.ParentId })
-                .SingleOrDefaultAsync();
-            if (parent is null) return (false, false, false, parentLevel);
-            parentLevel++;
-            if (parent.ParentId is not int nextId) return (false, false, true, parentLevel);
-            currentId = nextId;
-        }
-        return (false, true, true, parentLevel);
-    }
-
-    private async Task<Dictionary<int, int[]>> LoadChildrenByParent()
-    {
-        var items = await _context.Items.AsNoTracking()
-            .Select(item => new { item.Id, item.ParentId }).ToListAsync();
-        return items.Where(item => item.ParentId is not null)
-            .GroupBy(item => item.ParentId!.Value)
-            .ToDictionary(group => group.Key, group => group.Select(item => item.Id).ToArray());
-    }
-
-    private static int GetSubtreeHeight(int rootId, Dictionary<int, int[]> childrenByParent,
-        Dictionary<int, int> heights, HashSet<int> visiting, int maxDepth)
-    {
-        if (heights.TryGetValue(rootId, out var cached)) return cached;
-        if (!visiting.Add(rootId)) return 0; // Historical corrupt cycles cannot recurse forever.
-        if (visiting.Count > maxDepth)
-        {
-            visiting.Remove(rootId);
-            return maxDepth + 1; // A corrupted/imported chain cannot overflow the process stack.
-        }
-        var height = 1;
-        if (childrenByParent.TryGetValue(rootId, out var children))
-            foreach (var childId in children)
-                height = Math.Max(height, 1 + GetSubtreeHeight(childId, childrenByParent, heights, visiting, maxDepth));
-        visiting.Remove(rootId);
-        return heights[rootId] = height;
     }
 
     private async Task<IActionResult> WithHierarchyWriteLock(Func<Task<IActionResult>> action)
@@ -440,8 +276,32 @@ public class ItemController : BaseController<Item>
         Detail = detail
     });
 
+    /// <summary>
+    /// The one place a hierarchy verdict becomes HTTP: it keeps today's messages byte for byte,
+    /// with the cycle wording each route owns — Post and Put say "the parent assignment creates a
+    /// cycle", MoveChildren names the child, and the restore names itself.
+    /// </summary>
+    private IActionResult HierarchyRefusal(HierarchyVerdict verdict, Func<int, string>? cycleMessage = null) =>
+        verdict.Problem switch
+        {
+            HierarchyProblem.ExistingCycle => InvalidHierarchy("The parent hierarchy already contains a cycle."),
+            HierarchyProblem.ProposedCycle => InvalidHierarchy(cycleMessage?.Invoke(verdict.ParentId)
+                ?? "The parent assignment creates a cycle."),
+            HierarchyProblem.ParentMissing => InvalidHierarchy($"Parent item {verdict.ParentId} does not exist."),
+            HierarchyProblem.DepthExceeded => DepthExceeded(verdict.AttemptedLevel),
+            _ => null!
+        };
+
+    private BadRequestObjectResult BadRequestAttributes(AttributeRefusal refusal) =>
+        BadRequest(new ProblemDetails
+        {
+            Status = StatusCodes.Status400BadRequest,
+            Title = refusal.Title,
+            Detail = refusal.Detail
+        });
+
     private BadRequestObjectResult DepthExceeded(int attemptedLevel) => InvalidHierarchy(
-        $"The requested hierarchy would reach level {attemptedLevel}; the maximum allowed depth is {_maxDepth}.");
+        $"The requested hierarchy would reach level {attemptedLevel}; the maximum allowed depth is {_hierarchy.MaxDepth}.");
 
     private static ObjectResult ChildrenPreventDelete(int count, bool possiblyFromAnotherOrganization = false) => new(new ProblemDetails
     {
@@ -661,14 +521,11 @@ public class ItemController : BaseController<Item>
         // meantime: restoring it must obey the same depth bound that create and update enforce.
         if (parentId is not null)
         {
-            var hierarchy = await AnalyzeParentChain(archive.ItemId, parentId.Value);
             // A parent chain that already loops cannot be restored under: the tree would not paint
             // the record, which is the same state Post and Put refuse with the same words.
-            if (hierarchy.AlreadyLooping)
-                return InvalidHierarchy("The parent hierarchy already contains a cycle.");
-            if (hierarchy.Cycle) return InvalidHierarchy("The restore would create a cycle.");
-            var attemptedLevel = hierarchy.ParentLevel + 1;
-            if (attemptedLevel > _maxDepth) return DepthExceeded(attemptedLevel);
+            if (await _hierarchy.ValidatePlacementAsync(archive.ItemId, parentId.Value) is
+                    { Problem: not HierarchyProblem.None } verdict)
+                return HierarchyRefusal(verdict, cycleMessage: _ => "The restore would create a cycle.");
         }
 
         // An archive written before the code/label contract could carry attributes the catalogue
@@ -676,8 +533,8 @@ public class ItemController : BaseController<Item>
         // Refuse the restore for the same reason and with the same words, before any file or row
         // moves — the archive stays exactly as it was. A bag that validates is stored normalized
         // (labels resolved to codes), the same way a fresh write would land.
-        var (restoreRefusal, restoredAttributes) = await ResolveAttributesAsync(archive.Attributes);
-        if (restoreRefusal is not null) return restoreRefusal;
+        var (restoreRefusal, restoredAttributes) = await _attributes.ResolveAsync(archive.Attributes);
+        if (restoreRefusal is not null) return BadRequestAttributes(restoreRefusal);
 
         var restored = new Item
         {

@@ -6,6 +6,28 @@ Every pull request, what it changed, and the commits that carried it. New entrie
 The feature list these add up to is in [FEATURES.md](FEATURES.md); what is still planned is in
 [ROADMAP.md](ROADMAP.md).
 
+## Pending — refactor/split-item-services
+
+**Changed — hierarchy and attribute rules left the controller.** `ItemController` was 826 lines mixing HTTP with
+domain logic that returned `IActionResult`, so it could not be exercised without a controller. The cycle and
+depth analysis now lives in `IMCAPI/Services/ItemHierarchy.cs` and the attribute validation/normalisation in
+`IMCAPI/Services/ItemAttributes.cs`, both returning a domain result with its reason and level instead of an HTTP
+response; the controller maps them to the exact same `400` messages. It keeps routes, authorization, the write
+lock wrapping the same five handlers, the domain-to-HTTP mapping and the archive/file-trash handlers, and is down
+to 683 lines — the remaining bulk is archiving, which is tied to `HttpContext` and would be its own
+`ItemArchiveController`.
+
+**Changed — the import reader is its own file.** Workbook/CSV parsing, sheet and section-title detection moved to
+`IMCAPI/Services/ImportSourceReader.cs` (166 lines); `ItemImporter` keeps judging rows, the preview and the
+write, at 748 lines. The public `ImportPreview`/`ImportResult` records are unchanged: they are the contract with
+the controller and the tests.
+
+**No behaviour change.** 324 tests, and 13 live responses compared against `main` on throwaway databases with
+the same maximum depth — cycle `400`, depth `400`, unknown attribute `400`, `PUT` without attributes keeping
+them, delete with children `409`, import sample identical — diff empty after normalising timestamps. Also
+rebased onto the tenant-query refactor: the two moved queries use `ForOrganization` like everything else, and the
+guard test is green.
+
 ## Pending — refactor/tenant-queries
 
 **Changed — turning the tenant filter off now says why.** `IgnoreQueryFilters()` appeared 34 times in 13 files:
