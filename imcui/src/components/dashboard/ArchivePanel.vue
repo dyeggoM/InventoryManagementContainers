@@ -109,7 +109,7 @@
             icon="restore"
             label="Restaurar"
             :loading="busyId === props.row.archiveId"
-            :disable="props.row.restoredAtUtc !== null"
+            :disable="props.row.restoredAtUtc !== null || !canRestore || offline"
             :aria-label="`Restaurar ${props.row.label}`"
             @click="askRestore(props.row)"
           />
@@ -164,7 +164,7 @@
               icon="restore"
               label="Restaurar"
               :loading="busyId === entry.archiveId"
-              :disable="entry.restoredAtUtc !== null"
+              :disable="entry.restoredAtUtc !== null || !canRestore || offline"
               :aria-label="`Restaurar ${entry.label}`"
               @click="askRestore(entry)"
             />
@@ -232,6 +232,12 @@ import { ApiError } from '@services/api';
 import { archiveService, type ArchiveEntry } from '@services/archive';
 import { formatTimestamp } from '@services/utilities';
 import { useFeedback } from '../../composables/useFeedback';
+import { isOffline } from '../../offline';
+
+const props = withDefaults(defineProps<{ canRestore?: boolean }>(), { canRestore: true });
+void props;
+
+const offline = computed(() => isOffline());
 
 const feedback = useFeedback();
 

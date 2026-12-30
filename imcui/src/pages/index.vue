@@ -19,6 +19,14 @@
 
         <q-toolbar-title>IMC · {{ currentSection.label }}</q-toolbar-title>
 
+        <connection-indicator
+          :online="connectionOnline"
+          :snapshot-at="snapshotAt"
+          :pending-count="pendingCount"
+          :paused-email="pausedEmail"
+          @open-pending="pendingOpen = true"
+        />
+
         <q-btn flat round dense :icon="themeOption.icon" :aria-label="themeAriaLabel">
           <q-menu anchor="bottom right" self="top right" auto-close>
             <q-list dense style="min-width: 200px">
@@ -90,14 +98,45 @@
     <q-page-container>
       <router-view />
     </q-page-container>
+
+    <pending-changes-dialog
+      v-if="pendingOpen"
+      v-model="pendingOpen"
+      :intents="visibleQueue"
+      :paused-email="pausedEmail"
+      :notice="sessionNotice"
+      :syncing="syncing"
+      @retry="onRetry"
+      @discard="onDiscard"
+      @resolve="onResolve"
+      @clear="onClear"
+      @sync="onSync"
+    />
   </q-layout>
 </template>
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { Dialog } from 'quasar';
 import { useRoute, useRouter } from 'vue-router';
+import ConnectionIndicator from '../components/ConnectionIndicator.vue';
 import ImpersonationBanner from '../components/ImpersonationBanner.vue';
+import PendingChangesDialog from '../components/PendingChangesDialog.vue';
 import { roleLabel } from '../services/roles';
+import {
+  clearQueue,
+  discardIntent,
+  isOffline,
+  paused,
+  pendingCount,
+  resolveConflict,
+  retryIntent,
+  sessionNotice,
+  snapshotAt,
+  syncNow,
+  syncing,
+  visibleQueue,
+} from '../offline';
 import { useAuthStore } from '../stores/auth-store';
 import { useThemeStore, type ThemeMode } from '../stores/theme-store';
 
@@ -149,12 +188,63 @@ const currentSection = computed(
 );
 
 const leftDrawerOpen = ref(false);
+const pendingOpen = ref(false);
 
-function toggleLeftDrawer() {
+const connectionOnline = computed(() => !isOffline());
+const pausedEmail = computed(() => paused.value?.email ?? null);
+
+function toggleLeftDrawer(): void {
   leftDrawerOpen.value = !leftDrawerOpen.value;
 }
 
+function onRetry(id: string): void {
+  void retryIntent(id);
+}
+
+function onDiscard(id: string): void {
+  void discardIntent(id);
+}
+
+function onResolve(id: string, choice: 'mine' | 'theirs'): void {
+  void resolveConflict(id, choice);
+}
+
+function onClear(): void {
+  void clearQueue();
+}
+
+function onSync(): void {
+  void syncNow();
+}
+
+function chooseLogout(): Promise<'keep' | 'clear'> {
+  return new Promise((resolve) => {
+    let settled = false;
+    const done = (value: 'keep' | 'clear') => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    Dialog.create({
+      title: 'Cambios sin sincronizar',
+      message: `Tienes ${visibleQueue.value.length} ${
+        visibleQueue.value.length === 1 ? 'cambio pendiente' : 'cambios pendientes'
+      }. ¿Conservarlos para cuando vuelvas a iniciar sesión o vaciarlos?`,
+      cancel: { label: 'Vaciar', color: 'negative', flat: true },
+      ok: { label: 'Conservar', color: 'primary', unelevated: true },
+      persistent: true,
+    })
+      .onOk(() => done('keep'))
+      .onCancel(() => done('clear'))
+      .onDismiss(() => done('keep'));
+  });
+}
+
 async function signOut(): Promise<void> {
+  if (visibleQueue.value.length > 0) {
+    const choice = await chooseLogout();
+    if (choice === 'clear') await clearQueue();
+  }
   await auth.signOut();
   await router.replace('/login');
 }

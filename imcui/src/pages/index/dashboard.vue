@@ -52,7 +52,7 @@
           <audit-panel />
         </q-tab-panel>
         <q-tab-panel v-if="auth.isSuperadmin" name="archive" class="q-pa-md">
-          <archive-panel />
+          <archive-panel :can-restore="auth.isAdmin" />
         </q-tab-panel>
         <q-tab-panel v-if="canImport" name="import" class="q-pa-md">
           <import-panel />

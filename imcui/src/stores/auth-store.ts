@@ -1,5 +1,6 @@
 import { acceptHMRUpdate, defineStore } from 'pinia';
 import { computed, ref } from 'vue';
+import { onSessionChanged } from '../offline';
 import { ApiError, api, getErrorMessage, onSessionEvent } from '../services/api';
 import {
   ADMIN_ROLES,
@@ -128,6 +129,7 @@ export const useAuthStore = defineStore('auth', () => {
     user.value = value ? decodeAccessToken(value) : null;
     storeToken(value);
     if (!value) clearImpersonation();
+    else void onSessionChanged();
   }
 
   function hasRole(...wanted: string[]): boolean {

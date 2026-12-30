@@ -6,6 +6,31 @@ Every pull request, what it changed, and the commits that carried it. New entrie
 The feature list these add up to is in [FEATURES.md](FEATURES.md); what is still planned is in
 [ROADMAP.md](ROADMAP.md).
 
+## Pending — feat/offline-ui
+
+**Added — work offline after one online load.** The app takes a snapshot of the current organization
+(`GET /api/item` tree + panels and the constants catalogue) into IndexedDB and serves reads from it when the
+network is gone; a second visit offline works with the cached data, with a banner saying how old it is. A
+cache belonging to another organization or user is not used and is cleared.
+
+**Added — writes queue (outbox).** Creates, edits, deletes, set membership, restore and new catalogue values
+made offline are applied optimistically to the cache (with negative temporary ids) and kept in a FIFO queue.
+When the network returns (or on demand, or on focus) the queue replays in order through the existing API,
+sending `Idempotency-Key` (the intent id) on POSTs and `expectedUpdatedAt` on item writes; a queued create
+whose parent is a temporary id is remapped once the real id arrives. A `401` refreshes the session and retries
+once; `4xx` marks the intent failed and pauses its dependents; `409` becomes a conflict the user resolves
+(send mine again / keep the server's version); network or `5xx` simply retries later. A replayed `update`
+refreshes the item's version with a GET so the next edit stays guarded; replaying a delete that is already
+gone counts as done; a move that would create a cycle is refused when queued. Two tabs share the queue
+through `navigator.locks` / a lease, and logout with pending changes asks before discarding.
+
+**Added — UI surfaces.** A connection indicator (online / offline with snapshot date / N pending), a pending
+changes dialog (retry, discard, conflict options) and pending marks on items. Offline writes honour the cached
+role (read-only and impersonation sessions never queue; delete/restore need admin, as the server requires).
+Not offline in this round: attachment upload, import, archive/purge, audit, user management and switching
+organization. 328 UI tests (16 new offline cases).
+
+
 ## Pending — feat/offline-api
 
 **Added — every item and constant DTO carries `updatedAt`.** UTC with the `Z` designator, on `GET /api/item`

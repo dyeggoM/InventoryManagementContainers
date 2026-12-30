@@ -1,4 +1,17 @@
-import { api } from './api';
+import { api, isNetworkError } from './api';
+import {
+  OfflineDataError,
+  cacheServerConstant,
+  isBrowserOnline,
+  markServerReachable,
+  markServerUnreachable,
+  newIntentId,
+  queueConstantCreate,
+  readConstantsByGroupFromCache,
+  readConstantsFromCache,
+  removeCachedConstant,
+  saveConstantsSnapshot,
+} from '../offline';
 
 export interface Constants {
   id: number;
@@ -11,6 +24,8 @@ export interface Constants {
   parentId?: number | null | undefined;
   description?: string | undefined;
   dataType?: string | null | undefined;
+  updatedAt?: string | null | undefined;
+  pending?: boolean | undefined;
   parent?: Constants | undefined;
 }
 
@@ -40,29 +55,107 @@ export interface FlattenedConstant {
   originalConstant: Constants;
 }
 
+async function cacheSafely(action: () => Promise<void>): Promise<void> {
+  try {
+    await action();
+  } catch {
+    return;
+  }
+}
+
 export const constantsService = {
-  getAll(): Promise<ConstantsReponse> {
-    return api.get<ConstantsReponse>('/constants');
+  async getAll(): Promise<ConstantsReponse> {
+    if (!isBrowserOnline()) {
+      markServerUnreachable();
+      return readConstantsFromCache();
+    }
+    try {
+      const response = await api.get<ConstantsReponse>('/constants');
+      markServerReachable();
+      await cacheSafely(() => saveConstantsSnapshot(response));
+      return response;
+    } catch (error) {
+      if (isNetworkError(error)) {
+        markServerUnreachable();
+        return readConstantsFromCache();
+      }
+      throw error;
+    }
   },
 
-  getById(id: number): Promise<Constants> {
-    return api.get<Constants>(`/constants/${id}`);
+  async getById(id: number): Promise<Constants> {
+    if (!isBrowserOnline()) {
+      markServerUnreachable();
+      const response = await readConstantsFromCache();
+      const found = response.panels.find((row) => row.id === id);
+      if (!found) throw new OfflineDataError();
+      return found;
+    }
+    try {
+      const constant = await api.get<Constants>(`/constants/${id}`);
+      markServerReachable();
+      await cacheSafely(() => cacheServerConstant(constant));
+      return constant;
+    } catch (error) {
+      if (isNetworkError(error)) {
+        markServerUnreachable();
+        const response = await readConstantsFromCache();
+        const found = response.panels.find((row) => row.id === id);
+        if (found) return found;
+        throw new OfflineDataError();
+      }
+      throw error;
+    }
   },
 
-  getByGroup(group: string): Promise<Constants[]> {
-    return api.get<Constants[]>(`/constants/group/${group}`);
+  async getByGroup(group: string): Promise<Constants[]> {
+    if (!isBrowserOnline()) {
+      markServerUnreachable();
+      return readConstantsByGroupFromCache(group);
+    }
+    try {
+      const rows = await api.get<Constants[]>(`/constants/group/${group}`);
+      markServerReachable();
+      return rows;
+    } catch (error) {
+      if (isNetworkError(error)) {
+        markServerUnreachable();
+        return readConstantsByGroupFromCache(group);
+      }
+      throw error;
+    }
   },
 
-  create(constant: Constants): Promise<Constants> {
-    return api.post<Constants>('/constants', constant);
+  async create(constant: Constants): Promise<Constants> {
+    if (!isBrowserOnline() || (constant.parentId ?? 0) < 0) return queueConstantCreate(constant);
+    const intentId = newIntentId();
+    try {
+      const created = await api.post<Constants>('/constants', constant, {
+        headers: { 'Idempotency-Key': intentId },
+      });
+      markServerReachable();
+      await cacheSafely(() => cacheServerConstant(created));
+      return created;
+    } catch (error) {
+      if (isNetworkError(error)) {
+        markServerUnreachable();
+        return queueConstantCreate(constant, intentId);
+      }
+      throw error;
+    }
   },
 
-  update(id: number, constant: Constants): Promise<Constants> {
-    return api.put<Constants>(`/constants/${id}`, constant);
+  async update(id: number, constant: Constants): Promise<Constants> {
+    const updated = await api.put<Constants>(`/constants/${id}`, constant);
+    markServerReachable();
+    await cacheSafely(() => cacheServerConstant(updated));
+    return updated;
   },
 
-  delete(id: number): Promise<void> {
-    return api.delete<void>(`/constants/${id}`);
+  async delete(id: number): Promise<void> {
+    await api.delete<void>(`/constants/${id}`);
+    markServerReachable();
+    await cacheSafely(() => removeCachedConstant(id));
   },
 
   flattenConstants(
