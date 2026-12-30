@@ -1,4 +1,5 @@
 using System.Data;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using IMCAPI.DB;
@@ -26,11 +27,12 @@ public class ItemController : BaseController<Item>
     private readonly ArchiveRetention _retention;
     private readonly ILogger<ItemController> _log;
     private readonly IOptions<JsonOptions> _json;
+    private readonly IdempotencyStore _idempotency;
 
     public ItemController(IRepository<Item> repository, ILogger<BaseController<Item>> logger, AttachmentStorage attachments,
         ApplicationContext context, ItemHierarchy hierarchy, ItemAttributes attributes, AuditLogWriter audit,
         IConfiguration configuration, ArchiveRetention retention, ILogger<ItemController> log,
-        IOptions<JsonOptions> json)
+        IOptions<JsonOptions> json, IdempotencyStore idempotency)
         : base(repository, logger)
     {
         _attachments = attachments;
@@ -42,13 +44,38 @@ public class ItemController : BaseController<Item>
         _retention = retention;
         _log = log;
         _json = json;
+        _idempotency = idempotency;
     }
 
     [HttpPost]
     [Authorize(Policy = "RequiereEscritura")]
-    public override Task<IActionResult> Post(Item data) => data.ParentId is null
-        ? PostLocked(data)
-        : WithHierarchyWriteLock(() => PostLocked(data));
+    public override async Task<IActionResult> Post(Item data) => await Idempotent(IdempotencyStore.ScopeItem,
+        () => data.ParentId is null
+            ? PostLocked(data)
+            : WithHierarchyWriteLock(() => PostLocked(data)));
+
+    private async Task<IActionResult> Idempotent(string scope, Func<Task<IActionResult>> action)
+    {
+        var key = _idempotency.CleanKey(Request.Headers["Idempotency-Key"].FirstOrDefault());
+        if (key is { Length: > IdempotencyStore.MaxKeyLength }) return _idempotency.KeyTooLong();
+        var userId = IdempotencyStore.UserIdOf(User);
+        if (key is not null && await _idempotency.FindAsync(key, userId, scope) is
+                { StatusCode: >= StatusCodes.Status200OK } stored)
+            return _idempotency.Replay(stored);
+        var (claim, early) = await _idempotency.ClaimAsync(key, userId, scope);
+        if (early is not null) return early;
+        IActionResult result;
+        try
+        {
+            result = await action();
+        }
+        catch
+        {
+            if (claim is not null) await _idempotency.ReleaseAsync(claim);
+            throw;
+        }
+        return await _idempotency.CompleteAsync(claim, result) ?? result;
+    }
 
     private async Task<IActionResult> PostLocked(Item data)
     {
@@ -77,14 +104,19 @@ public class ItemController : BaseController<Item>
 
     [HttpPut("{id:int}")]
     [Authorize(Policy = "RequiereEscritura")]
-    public override Task<IActionResult> Put(int id, Item data) =>
-        WithHierarchyWriteLock(() => PutLocked(id, data));
+    public override async Task<IActionResult> Put(int id, Item data)
+    {
+        if (ExpectedUpdatedAtOf(Request.Query["expectedUpdatedAt"].FirstOrDefault(), out var expected) is { } refusal)
+            return refusal;
+        return await WithHierarchyWriteLock(() => PutLocked(id, data, expected));
+    }
 
-    private async Task<IActionResult> PutLocked(int id, Item data)
+    private async Task<IActionResult> PutLocked(int id, Item data, DateTime? expected)
     {
         if (id != data.Id) return BadRequest();
         var existing = await _context.Items.ForOrganization(_context.CurrentTenantId).SingleOrDefaultAsync(item => item.Id == id);
         if (existing is null) return NotFound();
+        if (await VersionConflictAsync(expected, existing) is { } stale) return stale;
         if (data.Attachments is { Count: > 0 })
             return BadRequest("Attachments cannot be added through item PUT; use /api/attachment.");
         data.IsActive = existing.IsActive;
@@ -112,12 +144,17 @@ public class ItemController : BaseController<Item>
 
     [HttpPost("{id:int}/children")]
     [Authorize(Policy = "RequiereEscritura")]
-    public Task<IActionResult> MoveChildren(int id, [FromBody] MoveChildrenRequest request) =>
-        WithHierarchyWriteLock(() => MoveChildrenLocked(id, request));
-
-    private async Task<IActionResult> MoveChildrenLocked(int id, MoveChildrenRequest request)
+    public async Task<IActionResult> MoveChildren(int id, [FromBody] MoveChildrenRequest request, string? expectedUpdatedAt)
     {
-        if (!await _context.Items.AnyAsync(item => item.Id == id)) return NotFound();
+        if (ExpectedUpdatedAtOf(expectedUpdatedAt, out var expected) is { } refusal) return refusal;
+        return await WithHierarchyWriteLock(() => MoveChildrenLocked(id, request, expected));
+    }
+
+    private async Task<IActionResult> MoveChildrenLocked(int id, MoveChildrenRequest request, DateTime? expected)
+    {
+        var parent = await _context.Items.SingleOrDefaultAsync(item => item.Id == id);
+        if (parent is null) return NotFound();
+        if (await VersionConflictAsync(expected, parent) is { } stale) return stale;
         if (request.Ids is null || request.Ids.Length == 0)
             return InvalidHierarchy("Supply at least one child id.");
 
@@ -154,12 +191,17 @@ public class ItemController : BaseController<Item>
 
     [HttpDelete("{id:int}/children/{childId:int}")]
     [Authorize(Policy = "RequiereEscritura")]
-    public Task<IActionResult> DetachChild(int id, int childId) =>
-        WithHierarchyWriteLock(() => DetachChildLocked(id, childId));
-
-    private async Task<IActionResult> DetachChildLocked(int id, int childId)
+    public async Task<IActionResult> DetachChild(int id, int childId, string? expectedUpdatedAt)
     {
-        if (!await _context.Items.AnyAsync(item => item.Id == id)) return NotFound();
+        if (ExpectedUpdatedAtOf(expectedUpdatedAt, out var expected) is { } refusal) return refusal;
+        return await WithHierarchyWriteLock(() => DetachChildLocked(id, childId, expected));
+    }
+
+    private async Task<IActionResult> DetachChildLocked(int id, int childId, DateTime? expected)
+    {
+        var parent = await _context.Items.SingleOrDefaultAsync(item => item.Id == id);
+        if (parent is null) return NotFound();
+        if (await VersionConflictAsync(expected, parent) is { } stale) return stale;
         var child = await _context.Items.SingleOrDefaultAsync(item => item.Id == childId && item.ParentId == id);
         if (child is null) return NotFound();
 
@@ -219,6 +261,67 @@ public class ItemController : BaseController<Item>
     private static bool IsSqliteBusy(Exception ex) =>
         ex is SqliteException sqlite && sqlite.SqliteErrorCode is 5 or 6
         || ex.InnerException is not null && IsSqliteBusy(ex.InnerException);
+
+    private IActionResult? ExpectedUpdatedAtOf(string? raw, out DateTime? expected)
+    {
+        expected = null;
+        if (raw is null) return null;
+        if (!DateTime.TryParse(raw, CultureInfo.InvariantCulture,
+                DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed))
+            return new BadRequestObjectResult(new ProblemDetails
+            {
+                Status = StatusCodes.Status400BadRequest,
+                Title = "Invalid expectedUpdatedAt",
+                Detail = $"expectedUpdatedAt must be an ISO-8601 date time: '{raw}' does not parse as one."
+            });
+        expected = parsed;
+        return null;
+    }
+
+    private async Task<IActionResult?> VersionConflictAsync(DateTime? expected, Item row)
+    {
+        if (expected is not { } wanted || row.UpdatedAt == wanted) return null;
+        await _context.Items.ToListAsync();
+        var current = new ItemDTO(row);
+        ApplyAttachmentCount(current, await AttachmentCountsAsync());
+        return StaleVersion(current);
+    }
+
+    private async Task<ItemDTO> ArchivedCurrentAsync(ItemArchive archive)
+    {
+        var children = (await _context.Items.ToListAsync())
+            .Where(item => item.ParentId == archive.ItemId)
+            .Select(item => new ItemDTO(item))
+            .ToList();
+        var counts = await AttachmentCountsAsync();
+        foreach (var child in children)
+        {
+            ApplyAttachmentCount(child, counts);
+        }
+        var current = new ItemDTO(archive.ItemId, archive.Label, archive.Attributes,
+            archive.ParentId, new List<Attachment>(), archive.UpdatedAt);
+        current.Children = children;
+        current.AttachmentCount = counts.TryGetValue(archive.ItemId, out var count) ? count : 0;
+        return current;
+    }
+
+    private async Task<Dictionary<int, int>> AttachmentCountsAsync() =>
+        await _context.Attachments.Where(x => x.IsActive)
+            .GroupBy(x => x.ItemId)
+            .Select(group => new { ItemId = group.Key, Count = group.Count() })
+            .ToDictionaryAsync(x => x.ItemId, x => x.Count);
+
+    private IActionResult StaleVersion(ItemDTO current)
+    {
+        var problem = new ProblemDetails
+        {
+            Status = StatusCodes.Status409Conflict,
+            Title = "Stale version",
+            Detail = "The item changed since your last read; the stored version is in the current extension."
+        };
+        problem.Extensions["current"] = current;
+        return Conflict(problem);
+    }
 
     private BadRequestObjectResult InvalidHierarchy(string detail) => BadRequest(new ProblemDetails
     {
@@ -302,12 +405,14 @@ public class ItemController : BaseController<Item>
     [Authorize(Policy = "RequiereAdmin")]
     public override async Task<IActionResult> Delete(int id)
     {
+        if (ExpectedUpdatedAtOf(Request.Query["expectedUpdatedAt"].FirstOrDefault(), out var expected) is { } refusal)
+            return refusal;
         string?[]? filePaths = null;
         try
         {
             var result = await WithHierarchyWriteLock(async () =>
             {
-                var (response, paths) = await DeleteLocked(id);
+                var (response, paths) = await DeleteLocked(id, expected);
                 filePaths = paths;
                 return response;
             });
@@ -324,10 +429,11 @@ public class ItemController : BaseController<Item>
         }
     }
 
-    private async Task<(IActionResult Response, string?[]? FilePaths)> DeleteLocked(int id)
+    private async Task<(IActionResult Response, string?[]? FilePaths)> DeleteLocked(int id, DateTime? expected)
     {
         var item = await _context.Items.ForOrganization(_context.CurrentTenantId).SingleOrDefaultAsync(row => row.Id == id);
         if (item is null) return (NotFound(), null);
+        if (await VersionConflictAsync(expected, item) is { } stale) return (stale, null);
 
         var attachments = await _context.Attachments.ForOrganization(_context.CurrentTenantId)
             .Where(attachment => attachment.ItemId == id).ToListAsync();
@@ -411,15 +517,20 @@ public class ItemController : BaseController<Item>
 
     [HttpPatch("{id:int}/activate")]
     [Authorize(Policy = "RequiereAdmin")]
-    public Task<IActionResult> Activate(int id, CancellationToken cancellationToken) =>
-        WithHierarchyWriteLock(() => ActivateLocked(id, cancellationToken));
+    public async Task<IActionResult> Activate(int id, CancellationToken cancellationToken, string? expectedUpdatedAt)
+    {
+        if (ExpectedUpdatedAtOf(expectedUpdatedAt, out var expected) is { } refusal) return refusal;
+        return await WithHierarchyWriteLock(() => ActivateLocked(id, cancellationToken, expected));
+    }
 
-    private async Task<IActionResult> ActivateLocked(int id, CancellationToken cancellationToken)
+    private async Task<IActionResult> ActivateLocked(int id, CancellationToken cancellationToken, DateTime? expected)
     {
         var archive = await _context.ItemArchives.Where(row => row.ItemId == id && row.RestoredAtUtc == null)
             .OrderByDescending(row => row.DeletedAtUtc).ThenByDescending(row => row.ArchiveId)
             .FirstOrDefaultAsync(cancellationToken);
         if (archive is null) return NotFound();
+        if (expected is { } wanted && archive.UpdatedAt != wanted)
+            return StaleVersion(await ArchivedCurrentAsync(archive));
 
         var idIsFree = !await _context.Items.AcrossOrganizations().AnyAsync(item => item.Id == id, cancellationToken);
         var parentId = archive.ParentId;
@@ -513,18 +624,14 @@ public class ItemController : BaseController<Item>
                 var data = okResult.Value as List<Item>;
                 var dto = data?.Select(x => new ItemDTO(x)).ToList();
 
-                var counts = await _context.Attachments
-                    .Where(x => x.IsActive)
-                    .GroupBy(x => x.ItemId)
-                    .Select(g => new { ItemId = g.Key, Count = g.Count() })
-                    .ToDictionaryAsync(x => x.ItemId, x => x.Count);
+                var counts = await AttachmentCountsAsync();
                 foreach (var node in dto ?? new List<ItemDTO>())
                 {
                     ApplyAttachmentCount(node, counts);
                 }
 
                 var tree = dto?.Where(x => x.ParentId == null)?.ToList();
-                var panels = data?.Select(x => new ItemDTO(x.Id,x.Label,x.Attributes,x.ParentId, x.Attachments));
+                var panels = data?.Select(x => new ItemDTO(x.Id,x.Label,x.Attributes,x.ParentId, x.Attachments, x.UpdatedAt));
 
                 return JsonBody(new { tree, panels });
             }

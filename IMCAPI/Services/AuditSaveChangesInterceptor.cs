@@ -63,14 +63,14 @@ public sealed class AuditSaveChangesInterceptor(IHttpContextAccessor accessor) :
         foreach (var entry in entries.Where(entry => entry.State == EntityState.Added))
         {
             if (entry.Entity is Base scoped && !(scoped is Constants constant && TenantScope.IsShared(constant))
-                || entry.Entity is ItemArchive or ImpersonationSession)
+            || entry.Entity is ItemArchive or ImpersonationSession or IdempotencyRecord)
             {
                 if (tenantId == 0)
                     throw new InvalidOperationException("Select a tenant before writing organization data.");
                 if (entry.Entity is ImpersonationSession session) session.TenantId = tenantId;
             }
         }
-        var changed = entries.Where(entry => entry.Entity is not AuditLog and not ImpersonationSession
+        var changed = entries.Where(entry => entry.Entity is not AuditLog and not ImpersonationSession and not IdempotencyRecord
             && entry.State is EntityState.Added or EntityState.Modified or EntityState.Deleted).ToList();
         if (changed.Count == 0) return;
         try

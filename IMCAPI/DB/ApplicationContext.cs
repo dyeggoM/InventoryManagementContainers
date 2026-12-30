@@ -23,6 +23,7 @@ namespace IMCAPI.DB
         public virtual DbSet<ItemArchive> ItemArchives { get; set; }
 
         public virtual DbSet<ImpersonationSession> ImpersonationSessions { get; set; }
+        public virtual DbSet<IdempotencyRecord> IdempotencyRecords { get; set; }
 
         public ApplicationContext(DbContextOptions<ApplicationContext> options, TenantScope tenant)
             : base(options)
@@ -72,6 +73,17 @@ namespace IMCAPI.DB
                 entity.Property(session => session.ActorEmail).HasMaxLength(320);
                 entity.Property(session => session.TargetRole).HasMaxLength(32);
                 entity.Property(session => session.EndedBy).HasMaxLength(64);
+            });
+
+            modelBuilder.Entity<IdempotencyRecord>(entity =>
+            {
+                entity.ToTable("IdempotencyRecords");
+                entity.HasKey(record => record.Id);
+                entity.Property(record => record.UserId).HasMaxLength(450).IsRequired();
+                entity.Property(record => record.Scope).HasMaxLength(32).IsRequired();
+                entity.Property(record => record.Key).HasMaxLength(IdempotencyStore.MaxKeyLength).IsRequired();
+                entity.HasIndex(record => new { record.TenantId, record.UserId, record.Scope, record.Key }).IsUnique();
+                entity.HasQueryFilter(record => record.TenantId == CurrentTenantId);
             });
 
             modelBuilder.Entity<ItemArchive>(entity =>

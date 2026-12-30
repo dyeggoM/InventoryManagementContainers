@@ -6,6 +6,27 @@ Every pull request, what it changed, and the commits that carried it. New entrie
 The feature list these add up to is in [FEATURES.md](FEATURES.md); what is still planned is in
 [ROADMAP.md](ROADMAP.md).
 
+## Pending — feat/offline-api
+
+**Added — every item and constant DTO carries `updatedAt`.** UTC with the `Z` designator, on `GET /api/item`
+tree and panels, `GET /api/constants`, `GET /api/constants/group/{group}` and the `current` of a conflict. It
+is the version token the offline queue sends back.
+
+**Added — optimistic concurrency on item writes.** The five write routes (`PUT /api/item/{id}`,
+`POST /api/item/{id}/children`, `DELETE /api/item/{id}/children/{childId}`, `PATCH /api/item/{id}/activate`,
+`DELETE /api/item/{id}`) take an optional `expectedUpdatedAt` query parameter. Compared inside the hierarchy
+write lock and before any file or row is touched: mismatch → `409` ProblemDetails `Stale version` with the
+current item under `current` (same shape as GET, children and attachment count included); unparsable → `400`;
+absent → exactly today's behaviour. On the children routes the version is the parent row's, and attaching or
+detaching children does not move it. A claim/conflict never leaves files or rows behind.
+
+**Added — idempotent POSTs.** `POST /api/item` and `POST /api/constants` take an optional `Idempotency-Key`
+header (≤200 chars). The key is claimed (unique `(TenantId, UserId, Scope, Key)`) before the action runs, so a
+concurrent duplicate waits for the first and replays the same status and body instead of creating a second
+row; a failed attempt releases the key; a claim abandoned for 60 s is reclaimed; an in-flight one answers
+`503` with `Retry-After: 1`. Without the header, nothing changes. New table `IdempotencyRecords` with its
+migration, outside the audit trail. 362 API tests (22 in `OfflineContractTests`).
+
 ## Pending — feat/plain-http-config
 
 **Added — an explicit way to run Production over plain HTTP on a LAN.** `Auth:AllowPlainHttp`

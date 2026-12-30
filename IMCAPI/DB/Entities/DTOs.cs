@@ -5,6 +5,12 @@ using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace IMCAPI.DB.Entities
 {
+    internal static class UtcTimestamps
+    {
+        internal static DateTime? Of(DateTime? value) => value is { } time
+            ? DateTime.SpecifyKind(time, DateTimeKind.Utc)
+            : null;
+    }
 
     public class ItemDTO
     {
@@ -14,6 +20,7 @@ namespace IMCAPI.DB.Entities
         public int? ParentId { get; set; }
         public string? Attributes { get; set; }
         public int AttachmentCount { get; set; }
+        public DateTime? UpdatedAt { get; set; }
 
         public ItemDTO? Parent { get; set; }
         public List<ItemDTO> Children { get; set; } = new();
@@ -23,12 +30,13 @@ namespace IMCAPI.DB.Entities
             Icon = "";
             Label = "";
         }
-        public ItemDTO(int id, string label, string? attributes, int? parentId, List<Attachment> attachments)
+        public ItemDTO(int id, string label, string? attributes, int? parentId, List<Attachment> attachments, DateTime? updatedAt = null)
         {
             Id = id;
             Label = label;
             Attributes = attributes;
             ParentId = parentId;
+            UpdatedAt = UtcTimestamps.Of(updatedAt);
             Parent = null;
             Children = new();
             Attachments = attachments.Count() > 0 ? attachments.Select(x => new AttachmentDTO(x)).ToList() : new List<AttachmentDTO>();
@@ -45,6 +53,7 @@ namespace IMCAPI.DB.Entities
             Label = data.Label;
             Attributes = data.Attributes;
             ParentId = data.ParentId;
+            UpdatedAt = UtcTimestamps.Of(data.UpdatedAt);
             Parent = !alreadyVisited && parentDepth < ParentDepthLimit && data.Parent != null
                 ? new ItemDTO(data.Parent, includeChildren: false, new HashSet<int>(visited), parentDepth + 1)
                 : null;
@@ -92,6 +101,7 @@ namespace IMCAPI.DB.Entities
         public string? Description { get; set; }
         public int SortOrder { get; set; }
         public string? DataType { get; set; }
+        public DateTime? UpdatedAt { get; set; }
 
         public int? ParentId { get; set; }
         public ConstantsDTO? Parent { get; set; }
@@ -104,7 +114,7 @@ namespace IMCAPI.DB.Entities
             Code = "";
         }
 
-        public ConstantsDTO(int id, string? group, string label, string? description, int sortOrder, int? parentId, ConstantsDTO? parent, List<ConstantsDTO> children, string? dataType = null, string? code = null)
+        public ConstantsDTO(int id, string? group, string label, string? description, int sortOrder, int? parentId, ConstantsDTO? parent, List<ConstantsDTO> children, string? dataType = null, string? code = null, DateTime? updatedAt = null)
         {
             Id = id;
             Group = group;
@@ -112,10 +122,11 @@ namespace IMCAPI.DB.Entities
             Code = code ?? label;
             Description = description;
             SortOrder = sortOrder;
+            DataType = dataType;
+            UpdatedAt = UtcTimestamps.Of(updatedAt);
             ParentId = parentId;
             Parent= parent;
             Children = children;
-            DataType = dataType;
             Icon = "";
         }
 
@@ -133,6 +144,7 @@ namespace IMCAPI.DB.Entities
             Description = data.Description;
             DataType = data.DataType;
             SortOrder = data.SortOrder;
+            UpdatedAt = UtcTimestamps.Of(data.UpdatedAt);
             ParentId = data.ParentId;
             Parent = !alreadyVisited && parentDepth < ParentDepthLimit && data.Parent != null
                 ? new ConstantsDTO(data.Parent, includeChildren: false, new HashSet<int>(visited), parentDepth + 1)
