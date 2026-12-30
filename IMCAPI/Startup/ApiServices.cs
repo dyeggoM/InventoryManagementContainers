@@ -45,5 +45,6 @@ public static class ApiServices
         builder.Services.AddScoped<SubcategoryPlacement>();
         builder.Services.AddScoped<ItemHierarchy>();
         builder.Services.AddScoped<ItemAttributes>();
+        builder.Services.AddScoped<IdempotencyStore>();
     }
 }

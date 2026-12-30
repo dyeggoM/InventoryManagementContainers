@@ -15,6 +15,7 @@ public class ConstantsController : BaseController<Constants>
 {
     IRepository<Constants> _repository;
     private readonly ApplicationContext _context;
+    private readonly IdempotencyStore _idempotency;
 
     private static readonly HashSet<string> KnownGroups = new(StringComparer.Ordinal)
     {
@@ -24,10 +25,11 @@ public class ConstantsController : BaseController<Constants>
         "RF", "Sonido", "Toys", "Type", "Vehiculos",
     };
 
-    public ConstantsController(IRepository<Constants> repository, ILogger<BaseController<Constants>> logger, ApplicationContext context) : base(repository, logger)
+    public ConstantsController(IRepository<Constants> repository, ILogger<BaseController<Constants>> logger, ApplicationContext context, IdempotencyStore idempotency) : base(repository, logger)
     {
         _repository = repository;
         _context = context;
+        _idempotency = idempotency;
     }
 
     [HttpGet("{id:int}")]
@@ -37,6 +39,29 @@ public class ConstantsController : BaseController<Constants>
     [HttpPost]
     [Authorize(Policy = "RequiereAdmin")]
     public override async Task<IActionResult> Post(Constants data)
+    {
+        var key = _idempotency.CleanKey(Request.Headers["Idempotency-Key"].FirstOrDefault());
+        if (key is { Length: > IdempotencyStore.MaxKeyLength }) return _idempotency.KeyTooLong();
+        var userId = IdempotencyStore.UserIdOf(User);
+        if (key is not null && await _idempotency.FindAsync(key, userId, IdempotencyStore.ScopeConstants) is
+                { StatusCode: >= StatusCodes.Status200OK } stored)
+            return _idempotency.Replay(stored);
+        var (claim, early) = await _idempotency.ClaimAsync(key, userId, IdempotencyStore.ScopeConstants);
+        if (early is not null) return early;
+        IActionResult result;
+        try
+        {
+            result = await PostLocked(data);
+        }
+        catch
+        {
+            if (claim is not null) await _idempotency.ReleaseAsync(claim);
+            throw;
+        }
+        return await _idempotency.CompleteAsync(claim, result) ?? result;
+    }
+
+    private async Task<IActionResult> PostLocked(Constants data)
     {
         if (string.IsNullOrWhiteSpace(data.Group) || !KnownGroups.Contains(data.Group))
         {
@@ -325,7 +350,7 @@ public class ConstantsController : BaseController<Constants>
                 var dto = data?.Select(x => new ConstantsDTO(x));
 
                 var tree = dto?.Where(x => x.ParentId == null)?.ToList();
-                var panels = data?.Select(x => new ConstantsDTO(x.Id, x.Group, x.Label, x.Description, x.SortOrder, x.ParentId, null, new(), x.DataType, x.Code));
+                var panels = data?.Select(x => new ConstantsDTO(x.Id, x.Group, x.Label, x.Description, x.SortOrder, x.ParentId, null, new(), x.DataType, x.Code, x.UpdatedAt));
 
                 return Ok(new { tree,panels});
             }
@@ -349,18 +374,24 @@ public class ConstantsController : BaseController<Constants>
         try
         {
             if (string.IsNullOrWhiteSpace(group)) return BadRequest();
-            var data = await _repository.GetAllByCondition(x => x.Group == group && x.ParentId != null);
-            if (data == null || data.Count == 0) return NoContent();
-            List<Constants> orderedData;
-            if(data.All(x=>x.SortOrder == 0))
+            var data = await _context.Constants.AsNoTracking()
+                .Where(x => x.Group == group && x.ParentId != null)
+                .ToListAsync();
+            if (data.Count == 0) return NoContent();
+            foreach (var row in data)
             {
-                orderedData = data.OrderBy(x=>x.Label).ToList();
+                row.UpdatedAt = UtcTimestamps.Of(row.UpdatedAt);
+            }
+            List<Constants> orderedData;
+            if (data.All(x => x.SortOrder == 0))
+            {
+                orderedData = data.OrderBy(x => x.Label).ToList();
             }
             else
             {
-                orderedData = data.OrderBy(x=>x.SortOrder).ToList();
+                orderedData = data.OrderBy(x => x.SortOrder).ToList();
             }
-                return Ok(orderedData);
+            return Ok(orderedData);
         }
         catch (Exception)
         {
