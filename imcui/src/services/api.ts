@@ -19,6 +19,10 @@ export function isApiPending(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404;
 }
 
+export function isNetworkError(error: unknown): boolean {
+  return (error instanceof ApiError && error.status === 0) || error instanceof TypeError;
+}
+
 function serverMessage(data: unknown): string | undefined {
   if (!data || typeof data !== 'object') return undefined;
   const record = data as Record<string, unknown>;

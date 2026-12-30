@@ -13,6 +13,7 @@
     :empty-message="emptyMessage"
     :dirty="isDirty"
     :readonly="!canWrite"
+    :can-delete="canManageConfiguration"
     entity-label="Constante"
     :entry-label="treeItem.label"
     create-label="Nueva constante"
@@ -27,7 +28,7 @@
       <div class="row items-center justify-between q-mb-xs">
         <div class="imc-section__title q-mb-none">Detalles</div>
         <q-btn
-          v-if="treeItem.id > 0 && canWrite"
+          v-if="treeItem.id !== 0 && canWrite"
           flat
           no-caps
           icon="add"
@@ -88,6 +89,7 @@ import { constantsService, type Constants } from '@services/constants';
 
 const auth = useAuthStore();
 const canWrite = computed(() => auth.canWrite);
+const canManageConfiguration = computed(() => auth.canManageConfiguration);
 
 const blank = (): Constants => ({
   id: 0,

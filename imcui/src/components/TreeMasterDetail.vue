@@ -90,6 +90,13 @@
                       </span>
                     </div>
                     <q-icon
+                      v-if="prop.node.pending"
+                      name="cloud_upload"
+                      size="16px"
+                      class="imc-pending"
+                      aria-label="Cambios pendientes"
+                    />
+                    <q-icon
                       v-if="prop.node.attachmentCount"
                       name="attach_file"
                       size="16px"
@@ -129,15 +136,18 @@
               <div class="row items-center justify-between q-mb-md">
                 <div class="column">
                   <div class="text-h6">
-                    {{ panel.id > 0 ? entryLabel || `${entityLabel} #${panel.id}` : newLabel }}
+                    {{ panel.id !== 0 ? entryLabel || `${entityLabel} #${panel.id}` : newLabel }}
                   </div>
-                  <div v-if="panel.id > 0" class="text-caption">
+                  <div v-if="panel.id > 0 || panel.id < 0" class="text-caption">
                     <span class="text-grey-7">{{ entityLabel }} #{{ panel.id }}</span>
+                    <span v-if="panel.pending" class="text-orange-8 q-ml-sm">
+                      · pendiente de sincronizar
+                    </span>
                     <span v-if="dirty" class="text-orange-8 q-ml-sm">· cambios sin guardar</span>
                   </div>
                 </div>
                 <q-btn
-                  v-if="panel.id > 0 && !readonly"
+                  v-if="panel.id !== 0 && !readonly"
                   flat
                   round
                   dense
@@ -152,8 +162,8 @@
                         </q-item-section>
                         <q-item-section>Duplicar {{ entityLabel.toLowerCase() }}</q-item-section>
                       </q-item>
-                      <q-separator />
-                      <q-item clickable v-close-popup @click="emit('delete')">
+                      <q-separator v-if="canDelete" />
+                      <q-item v-if="canDelete" clickable v-close-popup @click="emit('delete')">
                         <q-item-section avatar>
                           <q-icon name="delete_outline" color="negative" />
                         </q-item-section>
@@ -238,6 +248,13 @@
                   </span>
                 </div>
                 <q-icon
+                  v-if="prop.node.pending"
+                  name="cloud_upload"
+                  size="16px"
+                  class="imc-pending"
+                  aria-label="Cambios pendientes"
+                />
+                <q-icon
                   v-if="prop.node.attachmentCount"
                   name="attach_file"
                   size="16px"
@@ -297,10 +314,10 @@
       <q-card class="dialog-card column no-wrap">
         <q-toolbar class="dialog-header q-px-md">
           <q-toolbar-title class="text-subtitle1 text-weight-medium ellipsis">
-            {{ entryId > 0 ? entryLabel || `${entityLabel} #${entryId}` : newLabel }}
+            {{ entryId !== 0 ? entryLabel || `${entityLabel} #${entryId}` : newLabel }}
           </q-toolbar-title>
           <q-btn
-            v-if="entryId > 0 && !readonly"
+            v-if="entryId !== 0 && !readonly"
             icon="more_vert"
             flat
             round
@@ -316,8 +333,8 @@
                   </q-item-section>
                   <q-item-section>Duplicar {{ entityLabel.toLowerCase() }}</q-item-section>
                 </q-item>
-                <q-separator />
-                <q-item clickable v-close-popup @click="emit('delete')">
+                <q-separator v-if="canDelete" />
+                <q-item v-if="canDelete" clickable v-close-popup @click="emit('delete')">
                   <q-item-section avatar>
                     <q-icon name="delete_outline" color="negative" />
                   </q-item-section>
@@ -378,6 +395,7 @@ const props = withDefaults(
     entryLabel?: string;
     dirty?: boolean;
     readonly?: boolean;
+    canDelete?: boolean;
     secondaryActionLabel?: string;
     attributeLabel?: ((code: string) => string) | undefined;
     createLabel?: string;
@@ -387,6 +405,7 @@ const props = withDefaults(
     entryLabel: '',
     dirty: false,
     readonly: false,
+    canDelete: true,
     secondaryActionLabel: '',
     createLabel: '',
     attributeLabel: undefined,
@@ -546,6 +565,11 @@ async function requestClose() {
 
 .imc-attach {
   color: var(--imc-text-soft);
+  margin-left: 6px;
+}
+
+.imc-pending {
+  color: var(--imc-warning-text);
   margin-left: 6px;
 }
 

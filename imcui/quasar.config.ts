@@ -2,7 +2,7 @@ import { defineConfig } from '#q-app';
 
 export default defineConfig((ctx) => {
   return {
-    boot: ['theme', 'pwa'],
+    boot: ['theme', 'pwa', 'offline'],
 
     css: ['app.scss'],
 

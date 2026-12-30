@@ -13,6 +13,7 @@
     :empty-message="emptyMessage"
     :dirty="isDirty"
     :readonly="!canWrite"
+    :can-delete="canManageConfiguration"
     entity-label="Ítem"
     :entry-label="treeItem.label"
     secondary-action-label="Nuevo conjunto"
@@ -40,7 +41,7 @@
     >
       <template v-slot:details-actions>
         <q-btn
-          v-if="treeItem.id > 0 && canWrite"
+          v-if="treeItem.id !== 0 && canWrite"
           flat
           no-caps
           icon="add"
@@ -53,7 +54,7 @@
     </item-editor>
 
     <set-pieces
-      v-if="isSet && treeItem.id > 0"
+      v-if="isSet && treeItem.id !== 0"
       :pieces="pieces"
       :candidates="candidates"
       :readonly="!canWrite"
@@ -181,7 +182,7 @@ const {
       ]),
     }),
   onSelect: async (entry) => {
-    if (entry.id > 0) {
+    if (entry.id !== 0) {
       attributes.value = rowsFrom(entry.attributes);
       await loadAttachments(entry.id);
     } else {
@@ -239,7 +240,7 @@ const isSet = computed(
 
 const pieces = computed(() => {
   const id = treeItem.value.id;
-  if (id <= 0) return [];
+  if (id === 0) return [];
   return itemsService.findItem(tree.value, id)?.children ?? [];
 });
 
@@ -282,7 +283,7 @@ async function createSet() {
 
 async function attachPieces(ids: number[]) {
   const setId = treeItem.value.id;
-  if (setId <= 0 || ids.length === 0) return;
+  if (setId === 0 || ids.length === 0) return;
 
   piecesBusy.value = true;
   try {
@@ -298,7 +299,7 @@ async function attachPieces(ids: number[]) {
 
 async function removePiece(childId: number) {
   const setId = treeItem.value.id;
-  if (setId <= 0 || childId <= 0) return;
+  if (setId === 0 || childId === 0) return;
 
   piecesBusy.value = true;
   try {

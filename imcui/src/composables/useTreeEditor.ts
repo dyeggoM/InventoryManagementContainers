@@ -12,6 +12,8 @@ export interface TreeEntry {
   attributes?: string | null | undefined;
   match?: { code: string; value: string } | null;
   hit?: boolean;
+  updatedAt?: string | null | undefined;
+  pending?: boolean | undefined;
 }
 
 export interface FlatEntry {
@@ -138,7 +140,7 @@ export function useTreeEditor<T extends TreeEntry>(options: TreeEditorOptions<T>
 
   function createChildEntry() {
     const parentId = treeItem.value.id;
-    if (parentId <= 0) return;
+    if (parentId === 0) return;
     createEntry();
     treeItem.value.parentId = parentId;
     markClean();
@@ -146,7 +148,7 @@ export function useTreeEditor<T extends TreeEntry>(options: TreeEditorOptions<T>
 
   function duplicateEntry() {
     const source = treeItem.value;
-    if (source.id <= 0) return;
+    if (source.id === 0) return;
     createEntry();
     treeItem.value.parentId = source.parentId ?? null;
     treeItem.value.label = `${source.label} (copy)`;
@@ -165,7 +167,7 @@ export function useTreeEditor<T extends TreeEntry>(options: TreeEditorOptions<T>
     try {
       options.beforeSave?.(treeItem.value);
       let savedId = id;
-      if (id > 0) {
+      if (id !== 0) {
         await options.service.update(id, treeItem.value);
         feedback.success('Registro actualizado');
       } else {
@@ -196,7 +198,7 @@ export function useTreeEditor<T extends TreeEntry>(options: TreeEditorOptions<T>
 
   async function deleteTreeItem() {
     const id = treeItem.value.id;
-    if (id <= 0) return;
+    if (id === 0) return;
     const confirmed = await feedback.confirmDelete(
       `¿Eliminar «${treeItem.value.label || id}»? ${options.deleteHint}`,
     );

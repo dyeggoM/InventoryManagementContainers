@@ -1,5 +1,24 @@
-import { api } from './api';
+import { api, isNetworkError } from './api';
 import type { Attachment } from './attachment';
+import {
+  OfflineDataError,
+  cacheServerItem,
+  isBrowserOnline,
+  markServerReachable,
+  markServerUnreachable,
+  newIntentId,
+  patchCachedItem,
+  patchCachedItemsParent,
+  queueDetachChild,
+  queueItemCreate,
+  queueItemDelete,
+  queueItemUpdate,
+  queueMoveChildren,
+  readItemFromCache,
+  readItemsFromCache,
+  removeCachedItem,
+  saveItemsSnapshot,
+} from '../offline';
 
 export interface Item {
   id: number;
@@ -11,6 +30,8 @@ export interface Item {
   parent?: Item | undefined;
   attachments?: Attachment[] | undefined;
   attachmentCount?: number | undefined;
+  updatedAt?: string | null | undefined;
+  pending?: boolean | undefined;
 }
 
 export interface ItemReponse {
@@ -35,33 +56,152 @@ export interface MoveChildrenResult {
   moved: number;
 }
 
+async function cacheSafely(action: () => Promise<void>): Promise<void> {
+  try {
+    await action();
+  } catch {
+    return;
+  }
+}
+
 export const itemsService = {
-  getAll(): Promise<ItemReponse> {
-    return api.get<ItemReponse>('/item');
+  async getAll(): Promise<ItemReponse> {
+    if (!isBrowserOnline()) {
+      markServerUnreachable();
+      return readItemsFromCache();
+    }
+    try {
+      const response = await api.get<ItemReponse>('/item');
+      markServerReachable();
+      await cacheSafely(() => saveItemsSnapshot(response));
+      return response;
+    } catch (error) {
+      if (isNetworkError(error)) {
+        markServerUnreachable();
+        return readItemsFromCache();
+      }
+      throw error;
+    }
   },
 
-  getById(id: number): Promise<Item> {
-    return api.get<Item>(`/item/${id}`);
+  async getById(id: number): Promise<Item> {
+    if (id < 0 || !isBrowserOnline()) {
+      markServerUnreachable();
+      const cached = await readItemFromCache(id);
+      if (!cached) throw new OfflineDataError();
+      return cached;
+    }
+    try {
+      const item = await api.get<Item>(`/item/${id}`);
+      markServerReachable();
+      await cacheSafely(() => cacheServerItem(item));
+      return item;
+    } catch (error) {
+      if (isNetworkError(error)) {
+        markServerUnreachable();
+        const cached = await readItemFromCache(id);
+        if (cached) return cached;
+        throw new OfflineDataError();
+      }
+      throw error;
+    }
   },
 
-  create(item: Item): Promise<Item> {
-    return api.post<Item>('/item', item);
+  async create(item: Item): Promise<Item> {
+    if (!isBrowserOnline() || (item.parentId ?? 0) < 0) return queueItemCreate(item);
+    const intentId = newIntentId();
+    try {
+      const created = await api.post<Item>('/item', item, {
+        headers: { 'Idempotency-Key': intentId },
+      });
+      markServerReachable();
+      await cacheSafely(() => cacheServerItem(created));
+      return created;
+    } catch (error) {
+      if (isNetworkError(error)) {
+        markServerUnreachable();
+        return queueItemCreate(item, intentId);
+      }
+      throw error;
+    }
   },
 
-  update(id: number, item: Item): Promise<Item> {
-    return api.put<Item>(`/item/${id}`, item);
+  async update(id: number, item: Item): Promise<Item> {
+    if (id < 0 || !isBrowserOnline()) return queueItemUpdate(id, item);
+    try {
+      const updated = await api.put<Item | undefined>(`/item/${id}`, item);
+      markServerReachable();
+      if (updated && typeof updated.id === 'number') {
+        await cacheSafely(() => cacheServerItem(updated));
+      } else {
+        await cacheSafely(() =>
+          patchCachedItem(id, {
+            label: item.label,
+            icon: item.icon ?? '',
+            parentId: item.parentId ?? null,
+            attributes: item.attributes ?? null,
+            updatedAt: undefined,
+          }),
+        );
+      }
+      return updated as Item;
+    } catch (error) {
+      if (isNetworkError(error)) {
+        markServerUnreachable();
+        return queueItemUpdate(id, item);
+      }
+      throw error;
+    }
   },
 
-  delete(id: number): Promise<void> {
-    return api.delete<void>(`/item/${id}`);
+  async delete(id: number): Promise<void> {
+    if (id < 0 || !isBrowserOnline()) return queueItemDelete(id);
+    try {
+      await api.delete<void>(`/item/${id}`);
+      markServerReachable();
+      await cacheSafely(() => removeCachedItem(id));
+    } catch (error) {
+      if (isNetworkError(error)) {
+        markServerUnreachable();
+        return queueItemDelete(id);
+      }
+      throw error;
+    }
   },
 
-  attachChildren(parentId: number, ids: number[]): Promise<MoveChildrenResult> {
-    return api.post<MoveChildrenResult>(`/item/${parentId}/children`, { ids });
+  async attachChildren(parentId: number, ids: number[]): Promise<MoveChildrenResult> {
+    if (!isBrowserOnline() || parentId < 0 || ids.some((id) => id < 0)) {
+      return queueMoveChildren(parentId, ids);
+    }
+    try {
+      const result = await api.post<MoveChildrenResult>(`/item/${parentId}/children`, { ids });
+      markServerReachable();
+      await cacheSafely(() => patchCachedItemsParent(ids, parentId));
+      return result;
+    } catch (error) {
+      if (isNetworkError(error)) {
+        markServerUnreachable();
+        return queueMoveChildren(parentId, ids);
+      }
+      throw error;
+    }
   },
 
-  detachChild(parentId: number, childId: number): Promise<void> {
-    return api.delete<void>(`/item/${parentId}/children/${childId}`);
+  async detachChild(parentId: number, childId: number): Promise<void> {
+    if (parentId < 0 || childId < 0 || !isBrowserOnline()) {
+      return queueDetachChild(parentId, childId);
+    }
+    try {
+      await api.delete<void>(`/item/${parentId}/children/${childId}`);
+      markServerReachable();
+      await cacheSafely(() => patchCachedItemsParent([childId], null));
+    } catch (error) {
+      if (isNetworkError(error)) {
+        markServerUnreachable();
+        return queueDetachChild(parentId, childId);
+      }
+      throw error;
+    }
   },
 
   findItem(nodes: Item[], id: number): Item | undefined {
